@@ -30,7 +30,7 @@ generator or oscillator voice engine.
 ## Phase 3 — deeper time and spectral processing
 
 - [ ] Multi-grain engine with density, size, position, pitch and spray controls.
-- [ ] Buffer freeze, loop slicing, tape-stop, micro-loop and beat-repeat tools.
+- [ ] Tape-stop, beat-repeat and deeper live buffer slicing tools.
 - [x] 256-point stereo FFT spectral freeze with bin shifting and blur/smear.
 - [x] Shatter mode: bounded, chaotic forward/reverse slice-jumping through recent stereo audio.
 - [x] Freeze/reverse capture modes, micro-loop retrigger and pitch-grain resampling.
