@@ -19,7 +19,7 @@ def launch(exe, out, signal, script, filename, post_script=""):
     wav_write(out / "audio_core_in.wav", signal)
     run(exe, out, "master 4096\nwait 100\n" + script +
         "\nwav " + filename + "\nusb_play audio_core_in.wav\nwait 1200\n"
-        f"expect usb_play_frames {len(signal)}\nexpect app_renders_in >0\nwavstop\n")
+        f"expect usb_play_frames {len(signal)}\nexpect app_renders_in >0\n" + post_script + "wavstop\n")
     nch, bits, frames = wav_read(out / filename)
     assert nch == 2 and bits == 16, (filename, nch, bits)
     return frames
