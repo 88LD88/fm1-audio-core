@@ -10,11 +10,12 @@ the real-time audio path.
 
 - [x] Establish a dedicated app target separate from the upstream template.
 - [x] Route computer playback into the app render callback.
-- [x] Implement a stereo one-pole low-pass with hardware bypass and cutoff control.
-- [ ] Add host-simulator regression tests for pass-through, filtering, bypass,
-      MASTER gain and silence when the host is not streaming.
-- [ ] Build the device package and inspect flash/RAM/CPU use.
-- [ ] Test on physical FM-1 hardware only after host tests pass.
+- [x] Implement a stereo low-pass and high-pass filter, drive, tremolo, bitcrush,
+      compressor and stereo feedback delay.
+- [x] Add host-simulator regression tests for bypass, filtering and each effect mode.
+- [x] Build the device package and inspect flash/RAM/pool use.
+- [ ] Benchmark worst-case CPU time and sustained USB streaming on physical FM-1.
+- [ ] Verify controls, audio level and latency on physical hardware.
 
 ## Phase 2 — DSP foundation
 
