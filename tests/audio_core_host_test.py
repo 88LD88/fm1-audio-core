@@ -14,7 +14,7 @@ def rms(frames):
     return math.sqrt(sum(x * x for x in vals) / max(1, len(vals)))
 
 
-def launch(exe, out, signal, script, filename):
+def launch(exe, out, signal, script, filename, post_script=""):
     out.mkdir(parents=True, exist_ok=True)
     wav_write(out / "audio_core_in.wav", signal)
     run(exe, out, "master 4096\nwait 100\n" + script +
@@ -125,7 +125,7 @@ def main():
 
 
     # Spectral freeze must capture a frame, shift/smear bins, and sustain the result.
-    spectral = launch(exe, out / "spectral", mid, mode_script(11, 11), "spectral.wav")
+    spectral = launch(exe, out / "spectral", mid, mode_script(11, 11), "spectral.wav",\n                      "expect spectral_frozen 1\\nexpect spectral_peak >0\\n")
     start = next(i for i, frame in enumerate(spectral) if frame != (0, 0))
     spectral_segment = spectral[start + 512:start + count]
     assert rms(spectral_segment) > 500, "spectral freeze output missing"
