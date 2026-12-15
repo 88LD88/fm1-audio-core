@@ -15,6 +15,7 @@ def rms(frames):
 
 
 def launch(exe, out, signal, script, filename):
+    out.mkdir(parents=True, exist_ok=True)
     wav_write(out / "audio_core_in.wav", signal)
     run(exe, out, "master 4096\nwait 100\n" + script +
         "\nwav " + filename + "\nusb_play audio_core_in.wav\nwait 1200\n"
