@@ -23,7 +23,6 @@ generator or oscillator voice engine.
 - [x] Audio-rate ring modulation of incoming audio.
 - [x] Rolling-buffer stutter/repeat processor.
 - [x] Two-overlap granular playback of a rolling stereo capture buffer.
-- [ ] Add parameter smoothing and click-free mode/parameter transitions.
 - [ ] Add freeze/hold capture control, reverse, variable playback and slice triggering.
 - [ ] Add feedback routing and effect ordering / serial or parallel chains.
 
@@ -32,6 +31,8 @@ generator or oscillator voice engine.
 - [ ] Multi-grain engine with density, size, position, pitch and spray controls.
 - [ ] Buffer freeze, loop slicing, tape-stop, micro-loop and beat-repeat tools.
 - [x] 256-point stereo FFT spectral freeze with bin shifting and blur/smear.
+- [x] Shatter mode: bounded, chaotic forward/reverse slice-jumping through recent stereo audio.
+- [x] Smoothed parameter controls and mode-entry wet fade to reduce zipper noise and switching clicks.
 - [ ] Expand to live spectral resynthesis, spectral feedback and richer phase manipulation.
 - [ ] Convolution/reverb and richer modulation effects where CPU permits.
 
