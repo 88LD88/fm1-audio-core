@@ -147,7 +147,7 @@ def main():
 
     # Freeze and reverse must capture recent stereo history and sustain it.
     freeze = launch(exe, out / "freeze", mid, mode_script(13, 13), "freeze.wav",
-                    "expect buffer_frozen 1\\nexpect buffer_peak >0\\n")
+                    "expect buffer_frozen 1\nexpect buffer_peak >0\n")
     start = next(i for i, frame in enumerate(freeze) if frame != (0, 0))
     freeze_tail = freeze[start + 6000:start + count]
     assert rms(freeze_tail) > 500, "freeze failed to hold captured audio"
