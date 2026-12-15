@@ -46,6 +46,7 @@ static float fft_tw_re[FFT_HALF] PLAT_POOL, fft_tw_im[FFT_HALF] PLAT_POOL;
 static float fft_window[FFT_SIZE] PLAT_POOL;
 static uint32_t spectral_capture_pos, spectral_play_pos;
 static uint8_t spectral_frozen;
+static float spectral_peak;
 
 static float clampf(float x, float lo, float hi)
 {
@@ -169,9 +170,12 @@ static void spectral_make_frame(uint8_t shift_control, uint8_t blur_control)
     }
     fft_complex(spec_re_l, spec_im_l, 1u);
     fft_complex(spec_re_r, spec_im_r, 1u);
+    spectral_peak = 0.0f;
     for (k = 0; k < FFT_SIZE; ++k) {
         spectral_loop_l[k] = spec_re_l[k];
         spectral_loop_r[k] = spec_re_r[k];
+        if (fm_fabsf(spec_re_l[k]) > spectral_peak) spectral_peak = fm_fabsf(spec_re_l[k]);
+        if (fm_fabsf(spec_re_r[k]) > spectral_peak) spectral_peak = fm_fabsf(spec_re_r[k]);
     }
 }
 
@@ -194,6 +198,7 @@ void dsp_init(void)
     crush_l = crush_r = 0;
     spectral_capture_pos = spectral_play_pos = 0u;
     spectral_frozen = 0u;
+    spectral_peak = 0.0f;
     for (uint32_t i = 0; i < FFT_HALF; ++i) {
         float phase = -6.2831853071795864769f * (float)i / (float)FFT_SIZE;
         fft_tw_re[i] = fm_cosf(phase);
