@@ -29,6 +29,10 @@ static uint32_t grain_start_a, grain_start_b;
 static uint8_t grain_ready;
 static uint32_t stutter_start;
 static uint8_t stutter_captured;
+static uint32_t shatter_phase, shatter_start, shatter_length;
+static uint32_t shatter_rng;
+static float smooth_p1, smooth_p2, smooth_mix, mode_fade;
+static uint32_t previous_mode;
 static float filter_l, filter_r;
 static float tremolo_phase;
 static float ring_phase;
@@ -190,6 +194,12 @@ void dsp_init(void)
     grain_ready = 0;
     stutter_start = 0;
     stutter_captured = 0;
+    shatter_phase = shatter_start = 0u;
+    shatter_length = 128u;
+    shatter_rng = 0x6D2B79F5u;
+    smooth_p1 = smooth_p2 = smooth_mix = 0.0f;
+    mode_fade = 0.0f;
+    previous_mode = DSP_MODE_COUNT;
     filter_l = filter_r = 0.0f;
     tremolo_phase = 0.0f;
     ring_phase = 0.0f;
@@ -217,7 +227,9 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
 {
     uint32_t i;
     uint32_t mode = p->mode < DSP_MODE_COUNT ? p->mode : DSP_LOWPASS;
-    float mix = (float)p->mix * 0.01f;
+    float mix_target = (float)p->mix * 0.01f;
+    float control_slew = clampf((float)frames * 0.00065f, 0.0f, 0.25f);
+    uint8_t p1, p2;
     float cutoff = 100.0f + (float)p->p1 * 179.0f;
     float x = TWO_PI * cutoff / SAMPLE_RATE;
     float alpha = x / (1.0f + x);
@@ -237,9 +249,44 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     uint32_t loop_length = 128u + (uint32_t)p->p1 * 3968u / 100u;
     float stutter_rate = 0.5f + (float)p->p2 * 0.015f;
     uint32_t grain_length = 256u + (uint32_t)p->p1 * 1792u / 100u;
-    float grain_speed = ((float)p->p2 - 50.0f) * 0.02f;
+    float grain_speed;
+    float shatter_speed;
+
+    if (previous_mode != mode) {
+        previous_mode = mode;
+        mode_fade = 0.0f;
+    }
+    smooth_p1 += ((float)p->p1 - smooth_p1) * control_slew;
+    smooth_p2 += ((float)p->p2 - smooth_p2) * control_slew;
+    p1 = (uint8_t)(smooth_p1 + 0.5f);
+    p2 = (uint8_t)(smooth_p2 + 0.5f);
+    cutoff = 100.0f + (float)p1 * 179.0f;
+    x = TWO_PI * cutoff / SAMPLE_RATE;
+    alpha = x / (1.0f + x);
+    drive = 1.0f + (float)p1 * 0.10f;
+    tremolo_rate = 0.1f + (float)p1 * 0.119f;
+    tremolo_depth = (float)p2 * 0.01f;
+    crush_bits = 4u + (uint32_t)p1 * 12u / 100u;
+    crush_step = (int32_t)1u << (24u - crush_bits);
+    crush_hold = 1u + (uint32_t)p2 * 31u / 100u;
+    threshold = 0.05f + (float)p1 * 0.0075f;
+    ratio = 1.0f + (float)p2 * 0.09f;
+    delay_feedback = (float)p2 * 0.0085f;
+    delay_samples = 441u + (uint32_t)p1 * (15435u - 441u) / 100u;
+    ring_rate = 20.0f + (float)p1 * 9.8f;
+    fold_gain = 1.0f + (float)p1 * 0.12f;
+    fold_bias = ((float)p2 - 50.0f) * 0.02f;
+    loop_length = 128u + (uint32_t)p1 * 3968u / 100u;
+    stutter_rate = 0.5f + (float)p2 * 0.015f;
+    grain_length = 256u + (uint32_t)p1 * 1792u / 100u;
+    grain_speed = ((float)p2 - 50.0f) * 0.02f;
+    shatter_length = 32u + (uint32_t)p1 * 480u / 100u;
+    shatter_speed = 0.5f + (float)p2 * 0.025f;
 
     for (i = 0; i < frames; ++i) {
+        smooth_mix += (mix_target - smooth_mix) * 0.0025f;
+        if (mode_fade < 1.0f) mode_fade += 0.0015f;
+        if (mode_fade > 1.0f) mode_fade = 1.0f;
         float dry_l = in ? (float)in[2u * i] : 0.0f;
         float dry_r = in ? (float)in[2u * i + 1u] : 0.0f;
         float wet_l = dry_l, wet_r = dry_r;
@@ -378,6 +425,29 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
             break;
         }
 
+        case DSP_SHATTER: {
+            if (manip_filled >= shatter_length + 64u) {
+                if (shatter_phase == 0u) {
+                    uint32_t available = manip_filled - shatter_length - 32u;
+                    shatter_rng = shatter_rng * 1664525u + 1013904223u;
+                    shatter_start = (manip_write - 32u - (shatter_rng % (available + 1u))) & MANIP_MASK;
+                    if (shatter_rng & 0x80000000u)
+                        shatter_start = (shatter_start + shatter_length - 1u) & MANIP_MASK;
+                }
+                {
+                    uint32_t offset = (uint32_t)((float)shatter_phase * shatter_speed / 256.0f);
+                    uint32_t read = (shatter_rng & 0x80000000u)
+                        ? (shatter_start - offset) & MANIP_MASK
+                        : (shatter_start + offset) & MANIP_MASK;
+                    wet_l = (float)manip_buffer[2u * read];
+                    wet_r = (float)manip_buffer[2u * read + 1u];
+                }
+                shatter_phase += 256u;
+                if (shatter_phase >= shatter_length * 256u) shatter_phase = 0u;
+            }
+            break;
+        }
+
         case DSP_SPECTRAL: {
             if (!spectral_frozen) {
                 /* Don't freeze the idle USB stream's silence before Ableton starts playback. */
@@ -442,8 +512,9 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
             wet_l = dry_l;
             wet_r = dry_r;
         } else {
-            wet_l = dry_l + (wet_l - dry_l) * mix;
-            wet_r = dry_r + (wet_r - dry_r) * mix;
+            float effective_mix = smooth_mix * mode_fade;
+            wet_l = dry_l + (wet_l - dry_l) * effective_mix;
+            wet_r = dry_r + (wet_r - dry_r) * effective_mix;
         }
         out[2u * i] = clamp_sample(wet_l);
         out[2u * i + 1u] = clamp_sample(wet_r);
