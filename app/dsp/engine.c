@@ -93,7 +93,6 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     float delay_feedback = (float)p->p2 * 0.0085f;
     uint32_t delay_samples = 441u + (uint32_t)p->p1 * (15435u - 441u) / 100u;
     float ring_rate = 20.0f + (float)p->p1 * 9.8f;
-    float ring_depth = (float)p->p2 * 0.01f;
     float fold_gain = 1.0f + (float)p->p1 * 0.12f;
     float fold_bias = ((float)p->p2 - 50.0f) * 0.02f;
     uint32_t loop_length = 128u + (uint32_t)p->p1 * 3968u / 100u;
@@ -206,7 +205,7 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
             ring_phase += ring_rate / SAMPLE_RATE;
             if (ring_phase >= 1.0f) ring_phase -= 1.0f;
             carrier = fm_sinf(ring_phase * TWO_PI);
-            gain = (1.0f - ring_depth) + ring_depth * carrier;
+            gain = carrier;
             wet_l = dry_l * gain;
             wet_r = dry_r * gain;
             break;
@@ -223,6 +222,11 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
                 read = (stutter_start + (stutter_phase >> 8)) & MANIP_MASK;
                 wet_l = (float)manip_buffer[2u * read];
                 wet_r = (float)manip_buffer[2u * read + 1u];
+                /* If the capture window is empty, never mute the live input. */
+                if (wet_l == 0.0f && wet_r == 0.0f) {
+                    wet_l = dry_l;
+                    wet_r = dry_r;
+                }
                 stutter_phase += (uint32_t)(stutter_rate * 256.0f);
                 if (stutter_phase >= (loop_length << 8)) stutter_phase %= (loop_length << 8);
             }
