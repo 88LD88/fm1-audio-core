@@ -19,6 +19,20 @@ static uint8_t dirty;
 static uint32_t last_buttons;
 static uint32_t key_mask;
 
+/* Main-loop key events cross into the audio callback through a small SPSC queue. */
+typedef struct { uint8_t note, velocity; } note_event_t;
+static note_event_t note_events[32];
+static volatile uint8_t event_head, event_tail;
+
+static void queue_note(uint8_t note, uint8_t velocity)
+{
+    uint8_t head = event_head;
+    if ((uint8_t)(head - event_tail) >= 32u) return;
+    note_events[head & 31u].note = note;
+    note_events[head & 31u].velocity = velocity;
+    event_head = (uint8_t)(head + 1u);
+}
+
 static const char *const waves[] = {"SINE", "TRIANGLE", "SAW", "PULSE"};
 static const char *const BTN_NAME[] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
 
@@ -34,7 +48,10 @@ static void defaults(void)
 static void load_settings(void)
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set ||
-        set.magic != SETTINGS_MAGIC || set.wave >= 4 || set.fm > 1 || set.octave > 4)
+        set.magic != SETTINGS_MAGIC || set.wave >= 4 || set.fm > 1 || set.octave > 4 ||
+        set.attack > 100 || set.decay > 100 || set.sustain > 100 || set.release > 100 ||
+        set.cutoff > 100 || set.resonance > 100 || set.ratio > 100 || set.index > 100 ||
+        set.lfo_rate > 100 || set.lfo_depth > 100)
         defaults();
     dirty = 0;
 }
@@ -81,11 +98,17 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             synth_all_notes_off();
         }
     }
+    while (event_tail != event_head) {
+        note_event_t ev = note_events[event_tail & 31u];
+        event_tail = (uint8_t)(event_tail + 1u);
+        if (ev.velocity) synth_note_on(ev.note, ev.velocity);
+        else synth_note_off(ev.note);
+    }
     params(&p);
     synth_process(lr, n, &p, master_q12);
 }
 
-void app_panic(void) { synth_all_notes_off(); }
+void app_panic(void) { event_tail = event_head; synth_all_notes_off(); }
 
 void app_say(const char *a, const char *b)
 {
@@ -119,10 +142,10 @@ static void input(void)
         uint8_t note = (uint8_t)(53 + k + (int32_t)set.octave * 12);
         if ((keys & bit) && !(key_mask & bit)) {
             uint32_t vel = touch_vel(k);
-            synth_note_on(note, (uint8_t)vel);
+            queue_note(note, (uint8_t)vel);
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | vel << 24, TO_USB);
         } else if (!(keys & bit) && (key_mask & bit)) {
-            synth_note_off(note);
+            queue_note(note, 0u);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)note << 16, TO_USB);
         }
     }
