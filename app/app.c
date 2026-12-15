@@ -21,7 +21,7 @@ static uint32_t last_buttons;
 static uint32_t renders_with_input;
 
 static const char *const MODE_NAME[DSP_MODE_COUNT] = {
-    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY"
+    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY", "WAVEFOLD", "RING MOD", "STUTTER", "GRAIN", "SPECTRAL", "SHATTER", "FREEZE", "REVERSE", "MICROLOOP", "PITCH GRAIN"
 };
 
 static void settings_defaults(void)
@@ -88,7 +88,11 @@ static void int_text(uint32_t value, char *out)
 static int mode_uses_p2(void)
 {
     return settings.mode == DSP_TREMOLO || settings.mode == DSP_BITCRUSH ||
-           settings.mode == DSP_COMPRESSOR || settings.mode == DSP_DELAY;
+           settings.mode == DSP_COMPRESSOR || settings.mode == DSP_DELAY ||
+           settings.mode == DSP_WAVEFOLD || settings.mode == DSP_STUTTER ||
+           settings.mode == DSP_GRAIN || settings.mode == DSP_SHATTER ||
+           settings.mode == DSP_FREEZE || settings.mode == DSP_REVERSE ||
+           settings.mode == DSP_MICROLOOP || settings.mode == DSP_PITCHGRAIN;
 }
 
 static void text_append(char *dst, const char *src)
@@ -116,7 +120,7 @@ static void speak(void)
     char message[112], value[12];
     if (ann_on() && ann_where()) {
         message[0] = 0;
-        text_append(message, "AUDIO CORE. EFFECT ");
+        text_append(message, "AUDIO CORE. PROCESSOR ");
         text_append(message, MODE_NAME[settings.mode]);
         text_append(message, settings.enabled ? ". ON. PARAMETER 1 " : ". BYPASS. PARAMETER 1 ");
         int_text(settings.p1, value);
@@ -144,7 +148,7 @@ static void draw(void)
 
     cv_begin(240, 240, C_BLACK);
     cv_text(12, 16, &FONT_B, "AUDIO CORE", C_WHITE);
-    cv_text(12, 48, &FONT_XS, "USB MULTI-EFFECTS", C_GRAY);
+    cv_text(12, 48, &FONT_XS, "USB AUDIO MANIPULATOR", C_GRAY);
     cv_text(12, 82, &FONT_B, MODE_NAME[settings.mode],
             settings.enabled ? C_HI : C_DIM);
     cv_text(12, 112, &FONT_XS, settings.enabled ? "EFFECT ON" : "BYPASS", C_WHITE);
@@ -156,8 +160,14 @@ static void draw(void)
     }
     cv_text(156, 148, &FONT_XS, "MIX", C_GRAY);
     cv_text(192, 144, &FONT_B, mix, C_WHITE);
-    cv_text(12, 190, &FONT_XS, "SEL: NEXT FX   FX: BYPASS", C_GRAY);
-    cv_text(12, 208, &FONT_XS, "K1: P1  K2: P2  K3: MIX", C_GRAY);
+    cv_text(12, 190, &FONT_XS, "SEL: NEXT MODE   FX: BYPASS", C_GRAY);
+    cv_text(12, 208, &FONT_XS,
+            settings.mode == DSP_SHATTER ? "K1: SLICE SIZE  K2: CHAOS" :
+            settings.mode == DSP_FREEZE ? "K1: WINDOW  K2: SPEED" :
+            settings.mode == DSP_REVERSE ? "K1: WINDOW  K2: SPEED" :
+            settings.mode == DSP_MICROLOOP ? "K1: LOOP  K2: RATE" :
+            settings.mode == DSP_PITCHGRAIN ? "K1: GRAIN  K2: PITCH" :
+            "K1: CHARACTER  K2: MOTION  K3: MIX", C_GRAY);
     if (settings_dirty)
         cv_text(220, 16, &FONT_XS, "*", C_HI);
     cv_blit(0, 0);
@@ -237,6 +247,14 @@ int app_expect(const char *what, int *got)
         *got = settings_dirty;
     else if (!strcmp(what, "app_renders_in"))
         *got = (int)renders_with_input;
+    else if (!strcmp(what, "spectral_frozen"))
+        *got = (int)dsp_spectral_frozen();
+    else if (!strcmp(what, "spectral_peak"))
+        *got = (int)dsp_spectral_peak();
+    else if (!strcmp(what, "buffer_frozen"))
+        *got = (int)dsp_buffer_frozen();
+    else if (!strcmp(what, "buffer_peak"))
+        *got = (int)dsp_buffer_peak();
     else
         return 0;
     return 1;

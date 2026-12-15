@@ -1,49 +1,49 @@
 # AUDIO CORE roadmap
 
-## Product goal
+## Product definition
 
-Turn the M-VAVE FM-1 into a compact, performance-oriented audio processor,
-then explore synthesis capabilities without compromising the reliability of
-the real-time audio path.
+AUDIO CORE turns the M-VAVE FM-1 into a real-time stereo audio manipulation
+processor for Ableton Live and other USB audio hosts.
 
-## Phase 1 — USB audio processing
+Signal path: host stereo playback -> FM-1 USB audio input -> AUDIO CORE DSP ->
+FM-1 USB audio return -> host recording/input. The firmware transforms incoming
+audio. It is not a standalone synthesizer, playable instrument, MIDI note
+generator or oscillator voice engine.
 
-- [x] Establish a dedicated app target separate from the upstream template.
-- [x] Route computer playback into the app render callback.
-- [x] Implement a stereo low-pass and high-pass filter, drive, tremolo, bitcrush,
-      compressor and stereo feedback delay.
-- [x] Add host-simulator regression tests for bypass, filtering and each effect mode.
-- [x] Build the device package and inspect flash/RAM/pool use.
-- [ ] Benchmark worst-case CPU time and sustained USB streaming on physical FM-1.
-- [ ] Verify controls, audio level and latency on physical hardware.
+## Phase 1 — USB audio insert foundation
 
-## Phase 2 — DSP foundation
+- [x] Dedicated app target and USB stereo routing.
+- [x] Stereo low-pass, high-pass, drive, tremolo, bitcrush, compressor and delay.
+- [x] Host-simulator regression tests and device package build.
+- [ ] Physical latency, control and sustained-stream validation (intentionally deferred).
 
-- Parameter smoothing and click-free state changes.
-- Filter modes (low-pass, high-pass and band-pass), resonance and drive.
-- Delay, saturation, modulation and dynamics.
-- CPU-budget measurements per block; no allocation, file I/O or blocking calls
-  in the audio callback.
+## Phase 2 — destructive audio manipulation
 
-## Phase 3 — sample engine
+- [x] Wavefold distortion driven by incoming audio.
+- [x] Audio-rate ring modulation of incoming audio.
+- [x] Rolling-buffer stutter/repeat processor.
+- [x] Two-overlap granular playback of a rolling stereo capture buffer.
+- [x] Add freeze/hold capture, reverse playback, variable speed and micro-loop retriggering.
+- [x] Add pitch-shifted overlapping grain playback with bounded stereo history.
+- [ ] Add feedback routing and effect ordering / serial or parallel chains.
 
-- Sample loading and bounded memory management.
-- Playback, looping, pitch and envelopes.
-- Resampling and time manipulation, subject to available memory and CPU.
+## Phase 3 — deeper time and spectral processing
 
-## Phase 4 — synthesis research
-
-- Wavetable and FM synthesis.
-- Granular synthesis with strict grain/voice limits.
-- Spectral analysis and sample resynthesis as an experimental, separately
-  benchmarked feature.
-- Decide whether synthesis belongs in this firmware or a separate target only
-  after measuring real hardware limits.
+- [ ] Multi-grain engine with density, size, position, pitch and spray controls.
+- [ ] Tape-stop, beat-repeat and deeper live buffer slicing tools.
+- [x] 256-point stereo FFT spectral freeze with bin shifting and blur/smear.
+- [x] Shatter mode: bounded, chaotic forward/reverse slice-jumping through recent stereo audio.
+- [x] Freeze/reverse capture modes, micro-loop retrigger and pitch-grain resampling.
+- [x] Smoothed parameter controls and mode-entry wet fade to reduce zipper noise and switching clicks.
+- [ ] Expand to live spectral resynthesis, spectral feedback and richer phase manipulation.
+- [ ] Convolution/reverb and richer modulation effects where CPU permits.
 
 ## Engineering rules
 
-- Preserve upstream platform code unless a demonstrated platform defect requires a change.
-- Keep app code under app/ and DSP modules under app/dsp/.
-- Test DSP on the host before flashing hardware.
-- Never assume an algorithm is viable on the FM-1 until its CPU, RAM and flash
-  costs are measured on the actual target.
+- Every DSP mode operates on the live incoming stereo audio stream.
+- Preserve stereo unless an effect deliberately changes the stereo image.
+- No allocation, file I/O, blocking calls or unbounded work in the audio callback.
+- Bound all sample buffers and grain counts; measure RAM, pool, flash and CPU costs.
+- Test algorithms in the host simulator before firmware packaging.
+- Keep platform code unchanged unless a demonstrated platform defect requires it.
+- Do not add standalone note-generation or synth-voice features to AUDIO CORE.

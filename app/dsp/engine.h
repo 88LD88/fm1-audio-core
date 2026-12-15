@@ -12,6 +12,16 @@ enum {
     DSP_BITCRUSH,
     DSP_COMPRESSOR,
     DSP_DELAY,
+    DSP_WAVEFOLD,
+    DSP_RINGMOD,
+    DSP_STUTTER,
+    DSP_GRAIN,
+    DSP_SPECTRAL,
+    DSP_SHATTER,
+    DSP_FREEZE,
+    DSP_REVERSE,
+    DSP_MICROLOOP,
+    DSP_PITCHGRAIN,
     DSP_MODE_COUNT
 };
 
@@ -24,4 +34,8 @@ typedef struct {
 } dsp_params_t;
 
 void dsp_init(void);
+uint32_t dsp_spectral_frozen(void);
+int32_t dsp_spectral_peak(void);
+uint32_t dsp_buffer_frozen(void);
+int32_t dsp_buffer_peak(void);
 void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_params_t *params);
