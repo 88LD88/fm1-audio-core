@@ -269,6 +269,7 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     uint32_t micro_target = 32u + (uint32_t)p->p1 * 480u / 100u;
     float micro_speed = 0.25f + (float)p->p2 * 0.0375f;
     float pitch_ratio;
+    uint32_t pitch_length;
 
     if (previous_mode != mode) {
         previous_mode = mode;
@@ -305,6 +306,9 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     micro_target = 32u + (uint32_t)p1 * 480u / 100u;
     micro_speed = 0.25f + (float)p2 * 0.0375f;
     pitch_ratio = 0.5f + (float)p2 * 0.015f;
+    pitch_length = grain_length;
+    if (pitch_length > (MANIP_FRAMES - 64u) / 2u)
+        pitch_length = (MANIP_FRAMES - 64u) / 2u;
 
     for (i = 0; i < frames; ++i) {
         smooth_mix += (mix_target - smooth_mix) * 0.0025f;
@@ -509,10 +513,10 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         }
 
         case DSP_PITCHGRAIN: {
-            float phase = (float)pitch_phase / (float)grain_length;
+            float phase = (float)pitch_phase / (float)pitch_length;
             float phase_b = phase < 0.5f ? phase + 0.5f : phase - 0.5f;
-            uint32_t source = (manip_write - 64u - grain_length * 2u) & MANIP_MASK;
-            if (manip_filled >= grain_length * 2u + 64u) {
+            uint32_t source = (manip_write - 64u - pitch_length * 2u) & MANIP_MASK;
+            if (manip_filled >= pitch_length * 2u + 64u) {
                 if (!pitch_ready) {
                     pitch_start_a = source;
                     pitch_start_b = (source + grain_length) & MANIP_MASK;
@@ -522,14 +526,14 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
                     pitch_ready = 1u;
                 }
                 if (pitch_phase == 0u) pitch_start_a = source;
-                if (pitch_phase == grain_length / 2u) pitch_start_b = source;
-                wet_l = read_grain(0u, pitch_start_a, phase, grain_length, pitch_ratio) * 0.7f +
-                        read_grain(0u, pitch_start_b, phase_b, grain_length, pitch_ratio) * 0.7f;
-                wet_r = read_grain(1u, pitch_start_a, phase, grain_length, pitch_ratio) * 0.7f +
-                        read_grain(1u, pitch_start_b, phase_b, grain_length, pitch_ratio) * 0.7f;
+                if (pitch_phase == pitch_length / 2u) pitch_start_b = source;
+                wet_l = read_grain(0u, pitch_start_a, phase, pitch_length, pitch_ratio) * 0.7f +
+                        read_grain(0u, pitch_start_b, phase_b, pitch_length, pitch_ratio) * 0.7f;
+                wet_r = read_grain(1u, pitch_start_a, phase, pitch_length, pitch_ratio) * 0.7f +
+                        read_grain(1u, pitch_start_b, phase_b, pitch_length, pitch_ratio) * 0.7f;
             }
             ++pitch_phase;
-            if (pitch_phase >= grain_length) pitch_phase = 0u;
+            if (pitch_phase >= pitch_length) pitch_phase = 0u;
             break;
         }
 
