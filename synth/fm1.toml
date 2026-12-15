@@ -1,0 +1,16 @@
+# AUDIO CORE Synth: polyphonic wavetable/FM instrument for M-VAVE FM-1.
+name = "AUDIO-CORE-SYNTH"
+id_prefix = "FM-1_31"
+usb_manufacturer = "AUDIO CORE"
+usb_product = "AUDIO CORE SYNTH"
+o2 = ["dsp/synth.c"]
+ble = false
+usb_audio_in = false
+usb_audio_out = false
+words = "words.tsv"
+licence = "MPL-2.0"
+author = "88LD88"
+description = "An eight-voice polyphonic wavetable and four-operator FM synthesizer for the M-VAVE FM-1."
+tags = ["synth"]
+repo = "https://github.com/88LD88/fm1-audio-core"
+tagline = "A performance synthesizer for FM-1"
