@@ -89,8 +89,8 @@ static int mode_uses_p2(void)
 {
     return settings.mode == DSP_TREMOLO || settings.mode == DSP_BITCRUSH ||
            settings.mode == DSP_COMPRESSOR || settings.mode == DSP_DELAY ||
-           settings.mode == DSP_WAVEFOLD || settings.mode == DSP_RINGMOD ||
-           settings.mode == DSP_STUTTER || settings.mode == DSP_GRAIN;
+           settings.mode == DSP_WAVEFOLD || settings.mode == DSP_STUTTER ||
+           settings.mode == DSP_GRAIN;
 }
 
 static void text_append(char *dst, const char *src)
