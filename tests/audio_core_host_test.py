@@ -123,7 +123,18 @@ def main():
                       for i in range(count)])
     assert grain_diff > rms(mid) * 0.10, ("granular mode did not transform audio", grain_diff)
 
-    print("  ok AUDIO CORE modes: bypass, low-pass, high-pass, drive, tremolo, bitcrush, compressor, delay, wavefold, ringmod, stutter, grain")
+
+    # Spectral freeze must capture a frame, shift/smear bins, and sustain the result.
+    spectral = launch(exe, out / "spectral", mid, mode_script(11, 11), "spectral.wav")
+    start = next(i for i, frame in enumerate(spectral) if frame != (0, 0))
+    spectral_segment = spectral[start + 512:start + count]
+    assert rms(spectral_segment) > 500, "spectral freeze output missing"
+    spectral_diff = rms([(spectral[start + 512 + i][0] - mid[512 + i][0],
+                          spectral[start + 512 + i][1] - mid[512 + i][1])
+                         for i in range(count - 512)])
+    assert spectral_diff > rms(mid[512:]) * 0.10, ("spectral shift did not transform audio", spectral_diff)
+
+    print("  ok AUDIO CORE modes: bypass, low-pass, high-pass, drive, tremolo, bitcrush, compressor, delay, wavefold, ringmod, stutter, grain, spectral")
     print(f"     measured ratios: bypass {bypass_ratio:.3f}, LPF {lpf_ratio:.3f}, HPF {hpf_ratio:.3f}, "
           f"drive {drive_ratio:.3f}, tremolo {trem_ratio:.3f}, compressor {comp_ratio:.3f}; "
           f"bitcrush levels {unique_levels}, delay peak {peak}")
