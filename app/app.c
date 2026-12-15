@@ -21,7 +21,7 @@ static uint32_t last_buttons;
 static uint32_t renders_with_input;
 
 static const char *const MODE_NAME[DSP_MODE_COUNT] = {
-    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY", "WAVEFOLD", "RING MOD", "STUTTER", "GRAIN"
+    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY", "WAVEFOLD", "RING MOD", "STUTTER", "GRAIN", "SPECTRAL"
 };
 
 static void settings_defaults(void)
