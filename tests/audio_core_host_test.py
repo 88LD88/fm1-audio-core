@@ -31,7 +31,7 @@ def main():
 
     # Bypass must be a transparent stereo insert; settings must save.
     signal = [(round(14000 * math.sin(2 * math.pi * 15000 * i / 44100)),) * 2 for i in range(count)]
-    bypass = launch(exe, out, signal,
+    bypass = launch(exe, out / "bypass", signal,
                     "expect mode 0\npress FX\nwait 40\nrelease FX\nexpect enabled 0\n"
                     "expect dirty 1\ntap SAVE\nwait 30\nexpect dirty 0",
                     "bypass.wav")
@@ -40,27 +40,27 @@ def main():
     assert 0.90 <= bypass_ratio <= 1.05, ("bypass level", bypass_ratio)
 
     # LPF: 15 kHz should be attenuated at the default ~11.9 kHz cutoff.
-    lpf = launch(exe, out, signal, "expect mode 0\nexpect enabled 1", "lpf.wav")
+    lpf = launch(exe, out / "lpf", signal, "expect mode 0\nexpect enabled 1", "lpf.wav")
     start = next(i for i, frame in enumerate(lpf) if frame != (0, 0))
     lpf_ratio = rms(lpf[start:start + count]) / rms(signal)
     assert 0.30 <= lpf_ratio <= 0.75, ("low-pass attenuation", lpf_ratio)
 
     # HPF: low-frequency material should be rejected.
     low = [(round(14000 * math.sin(2 * math.pi * 100 * i / 44100)),) * 2 for i in range(count)]
-    hpf = launch(exe, out, low, "tap SEL\nwait 30\nexpect mode 1", "hpf.wav")
+    hpf = launch(exe, out / "hpf", low, "tap SEL\nwait 30\nexpect mode 1", "hpf.wav")
     start = next(i for i, frame in enumerate(hpf) if frame != (0, 0))
     hpf_ratio = rms(hpf[start:start + count]) / rms(low)
     assert hpf_ratio < 0.25, ("high-pass low-frequency rejection", hpf_ratio)
 
     # Drive should add harmonics and raise the RMS of a moderate-level sine.
     mid = [(round(20000 * math.sin(2 * math.pi * 440 * i / 44100)),) * 2 for i in range(count)]
-    drive = launch(exe, out, mid, "tap SEL\nwait 20\ntap SEL\nwait 30\nexpect mode 2", "drive.wav")
+    drive = launch(exe, out / "drive", mid, "tap SEL\nwait 20\ntap SEL\nwait 30\nexpect mode 2", "drive.wav")
     start = next(i for i, frame in enumerate(drive) if frame != (0, 0))
     drive_ratio = rms(drive[start:start + count]) / rms(mid)
     assert drive_ratio > 1.10, ("drive gain", drive_ratio)
 
     # Tremolo: a nonzero depth must reduce average RMS.
-    trem = launch(exe, out, mid,
+    trem = launch(exe, out / "tremolo", mid,
                   "tap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 30\nexpect mode 3",
                   "tremolo.wav")
     start = next(i for i, frame in enumerate(trem) if frame != (0, 0))
@@ -68,7 +68,7 @@ def main():
     assert 0.65 <= trem_ratio <= 0.98, ("tremolo depth", trem_ratio)
 
     # Bitcrush: the sample-and-hold plus quantizer should reduce the number of unique levels.
-    crush = launch(exe, out, signal,
+    crush = launch(exe, out / "bitcrush", signal,
                    "tap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 30\nexpect mode 4",
                    "bitcrush.wav")
     start = next(i for i, frame in enumerate(crush) if frame != (0, 0))
@@ -77,7 +77,7 @@ def main():
 
     # Compressor: a hot signal should be reduced after the envelope detector settles.
     hot = [(round(28000 * math.sin(2 * math.pi * 440 * i / 44100)),) * 2 for i in range(count)]
-    comp = launch(exe, out, hot,
+    comp = launch(exe, out / "compressor", hot,
                   "tap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 30\nexpect mode 5",
                   "compressor.wav")
     start = next(i for i, frame in enumerate(comp) if frame != (0, 0))
@@ -86,7 +86,7 @@ def main():
 
     # Delay: default time is about 234 ms; a single impulse must return in the wet path.
     impulse = [(12000, 12000)] + [(0, 0)] * (count - 1)
-    delay = launch(exe, out, impulse,
+    delay = launch(exe, out / "delay", impulse,
                    "tap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 20\ntap SEL\nwait 20\n"
                    "tap SEL\nwait 20\ntap SEL\nwait 30\nexpect mode 6",
                    "delay.wav")
