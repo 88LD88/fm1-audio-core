@@ -145,7 +145,44 @@ def main():
                          for i in range(count - 512)])
     assert spectral_diff > rms(mid[512:]) * 0.10, ("spectral shift did not transform audio", spectral_diff)
 
-    print("  ok AUDIO CORE modes: bypass, low-pass, high-pass, drive, tremolo, bitcrush, compressor, delay, wavefold, ringmod, stutter, grain, spectral, shatter")
+    # Freeze and reverse must capture recent stereo history and sustain it.
+    freeze = launch(exe, out / "freeze", mid, mode_script(13, 13), "freeze.wav")
+    start = next(i for i, frame in enumerate(freeze) if frame != (0, 0))
+    freeze_tail = freeze[start + 6000:start + count]
+    assert rms(freeze_tail) > 500, "freeze failed to hold captured audio"
+    freeze_diff = rms([(freeze[start + 6000 + i][0] - mid[6000 + i][0],
+                        freeze[start + 6000 + i][1] - mid[6000 + i][1])
+                       for i in range(count - 6000)])
+    assert freeze_diff > rms(mid[6000:]) * 0.10, ("freeze did not hold its captured window", freeze_diff)
+
+    reverse = launch(exe, out / "reverse", mid, mode_script(14, 14), "reverse.wav")
+    start = next(i for i, frame in enumerate(reverse) if frame != (0, 0))
+    reverse_tail = reverse[start + 6000:start + count]
+    assert rms(reverse_tail) > 500, "reverse playback missing"
+    reverse_diff = rms([(reverse[start + 6000 + i][0] - mid[6000 + i][0],
+                         reverse[start + 6000 + i][1] - mid[6000 + i][1])
+                        for i in range(count - 6000)])
+    assert reverse_diff > rms(mid[6000:]) * 0.10, ("reverse did not reverse captured audio", reverse_diff)
+
+    # Micro-loop must sustain a short repeated capture; pitch grains must resample it.
+    micro = launch(exe, out / "microloop", mid, mode_script(15, 15), "microloop.wav")
+    start = next(i for i, frame in enumerate(micro) if frame != (0, 0))
+    assert rms(micro[start + 3000:start + count]) > 500, "micro-loop output missing"
+    micro_diff = rms([(micro[start + 3000 + i][0] - mid[3000 + i][0],
+                       micro[start + 3000 + i][1] - mid[3000 + i][1])
+                      for i in range(count - 3000)])
+    assert micro_diff > rms(mid[3000:]) * 0.10, ("micro-loop did not repeat captured material", micro_diff)
+
+    pitch = launch(exe, out / "pitchgrain", mid, mode_script(16, 16), "pitchgrain.wav")
+    start = next(i for i, frame in enumerate(pitch) if frame != (0, 0))
+    pitch_tail = pitch[start + 5000:start + count]
+    assert rms(pitch_tail) > 500, "pitch-grain output missing"
+    pitch_diff = rms([(pitch[start + 5000 + i][0] - mid[5000 + i][0],
+                       pitch[start + 5000 + i][1] - mid[5000 + i][1])
+                      for i in range(count - 5000)])
+    assert pitch_diff > rms(mid[5000:]) * 0.05, ("pitch-grain did not resample audio", pitch_diff)
+
+    print("  ok AUDIO CORE modes: bypass, low-pass, high-pass, drive, tremolo, bitcrush, compressor, delay, wavefold, ringmod, stutter, grain, spectral, shatter, freeze, reverse, microloop, pitch grain")
     print(f"     measured ratios: bypass {bypass_ratio:.3f}, LPF {lpf_ratio:.3f}, HPF {hpf_ratio:.3f}, "
           f"drive {drive_ratio:.3f}, tremolo {trem_ratio:.3f}, compressor {comp_ratio:.3f}; "
           f"bitcrush levels {unique_levels}, delay peak {peak}")
