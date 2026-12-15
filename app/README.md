@@ -28,9 +28,18 @@ build checks the actual pool budget rather than assuming memory is available.
 
 - **SEL:** select the next effect.
 - **FX:** effect bypass.
-- **K1:** parameter 1 (effect-dependent).
-- **K2:** parameter 2 (effect-dependent).
+- **K1:** parameter 1.
+- **K2:** parameter 2 on tremolo, bitcrush, compressor and delay; unused on the filters and drive.
 - **K3:** wet/dry mix.
+
+| Effect | K1 | K2 |
+|---|---|---|
+| Low-pass / high-pass | Cutoff, 100–18,000 Hz | — |
+| Drive | Drive amount | — |
+| Tremolo | Rate, 0.1–12 Hz | Depth |
+| Bitcrush | Bit depth, 4–16 bits | Sample hold, 1–32 |
+| Compressor | Threshold | Ratio |
+| Delay | Time, 10–350 ms | Feedback, up to 85% |
 - **SAVE:** store the current effect and parameter settings.
 - **MASTER:** final output level, applied by the platform after the app render.
 
