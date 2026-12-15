@@ -323,10 +323,10 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     shatter_length = 32u + (uint32_t)p1 * 480u / 100u;
     shatter_speed = 0.5f + (float)p2 * 0.025f;
     hold_length = 256u + (uint32_t)p1 * 3584u / 100u;
-    hold_speed = 0.25f + (float)p2 * 0.0175f;
+    hold_speed = p2 < 50u ? 0.25f + (float)p2 * 0.015f : 1.0f + (float)(p2 - 50u) * 0.02f;
     micro_target = 32u + (uint32_t)p1 * 480u / 100u;
-    micro_speed = 0.25f + (float)p2 * 0.0375f;
-    pitch_ratio = 0.5f + (float)p2 * 0.015f;
+    micro_speed = p2 < 50u ? 0.25f + (float)p2 * 0.015f : 1.0f + (float)(p2 - 50u) * 0.06f;
+    pitch_ratio = p2 < 50u ? 0.5f + (float)p2 * 0.01f : 1.0f + (float)(p2 - 50u) * 0.02f;
     pitch_length = grain_length;
     if (pitch_length > (MANIP_FRAMES - 64u) / 2u)
         pitch_length = (MANIP_FRAMES - 64u) / 2u;
@@ -546,7 +546,7 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
             if (manip_filled >= pitch_length * 2u + 64u) {
                 if (!pitch_ready) {
                     pitch_start_a = source;
-                    pitch_start_b = (source + grain_length) & MANIP_MASK;
+                    pitch_start_b = (source + pitch_length) & MANIP_MASK;
                     pitch_phase = 0u;
                     phase = 0.0f;
                     phase_b = 0.5f;
