@@ -159,7 +159,8 @@ static void draw(void)
     cv_text(156, 148, &FONT_XS, "MIX", C_GRAY);
     cv_text(192, 144, &FONT_B, mix, C_WHITE);
     cv_text(12, 190, &FONT_XS, "SEL: NEXT MODE   FX: BYPASS", C_GRAY);
-    cv_text(12, 208, &FONT_XS, "K1: SIZE  K2: CHAOS  K3: MIX", C_GRAY);
+    cv_text(12, 208, &FONT_XS,
+            settings.mode == DSP_SHATTER ? "K1: SLICE SIZE  K2: CHAOS" : "K1: CHARACTER  K2: MOTION  K3: MIX", C_GRAY);
     if (settings_dirty)
         cv_text(220, 16, &FONT_XS, "*", C_HI);
     cv_blit(0, 0);
