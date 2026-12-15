@@ -29,4 +29,6 @@ typedef struct {
 } dsp_params_t;
 
 void dsp_init(void);
+uint32_t dsp_spectral_frozen(void);
+int32_t dsp_spectral_peak(void);
 void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_params_t *params);
