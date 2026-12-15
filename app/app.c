@@ -21,7 +21,7 @@ static uint32_t last_buttons;
 static uint32_t renders_with_input;
 
 static const char *const MODE_NAME[DSP_MODE_COUNT] = {
-    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY", "WAVEFOLD", "RING MOD", "STUTTER", "GRAIN", "SPECTRAL"
+    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY", "WAVEFOLD", "RING MOD", "STUTTER", "GRAIN", "SPECTRAL", "SHATTER"
 };
 
 static void settings_defaults(void)
@@ -90,7 +90,7 @@ static int mode_uses_p2(void)
     return settings.mode == DSP_TREMOLO || settings.mode == DSP_BITCRUSH ||
            settings.mode == DSP_COMPRESSOR || settings.mode == DSP_DELAY ||
            settings.mode == DSP_WAVEFOLD || settings.mode == DSP_STUTTER ||
-           settings.mode == DSP_GRAIN;
+           settings.mode == DSP_GRAIN || settings.mode == DSP_SHATTER;
 }
 
 static void text_append(char *dst, const char *src)
@@ -159,7 +159,7 @@ static void draw(void)
     cv_text(156, 148, &FONT_XS, "MIX", C_GRAY);
     cv_text(192, 144, &FONT_B, mix, C_WHITE);
     cv_text(12, 190, &FONT_XS, "SEL: NEXT MODE   FX: BYPASS", C_GRAY);
-    cv_text(12, 208, &FONT_XS, "K1: CHARACTER  K2: MOTION  K3: MIX", C_GRAY);
+    cv_text(12, 208, &FONT_XS, "K1: SIZE  K2: CHAOS  K3: MIX", C_GRAY);
     if (settings_dirty)
         cv_text(220, 16, &FONT_XS, "*", C_HI);
     cv_blit(0, 0);
