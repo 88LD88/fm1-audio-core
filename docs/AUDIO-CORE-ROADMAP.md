@@ -31,7 +31,8 @@ generator or oscillator voice engine.
 
 - [ ] Multi-grain engine with density, size, position, pitch and spray controls.
 - [ ] Buffer freeze, loop slicing, tape-stop, micro-loop and beat-repeat tools.
-- [ ] FFT analysis/spectral freeze, bin smear, shift, blur and resynthesis.
+- [x] 256-point stereo FFT spectral freeze with bin shifting and blur/smear.
+- [ ] Expand to live spectral resynthesis, spectral feedback and richer phase manipulation.
 - [ ] Convolution/reverb and richer modulation effects where CPU permits.
 
 ## Engineering rules
