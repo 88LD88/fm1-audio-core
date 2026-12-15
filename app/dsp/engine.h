@@ -17,6 +17,7 @@ enum {
     DSP_STUTTER,
     DSP_GRAIN,
     DSP_SPECTRAL,
+    DSP_SHATTER,
     DSP_MODE_COUNT
 };
 
