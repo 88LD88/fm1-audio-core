@@ -1,0 +1,50 @@
+name: AUDIO CORE host test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [audio-core-dev]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audio-core-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audio-core-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+
+      - name: Install pinned Python dependencies
+        run: uv sync --frozen --group extras
+
+      - name: Install pinned FM-1 device toolchain
+        run: tools/setup_toolchain.sh --only jieli,ac79-sdk,node
+
+      - name: Build AUDIO CORE device firmware (development package)
+        run: .venv/bin/python tools/build.py app
+
+      - name: Upload development firmware package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-core-development-firmware
+          path: app/build/audio-core.fwsc
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build AUDIO CORE host simulator
+        run: .venv/bin/python tools/build.py app --host
+
+      - name: Test USB audio route and filter
+        run: .venv/bin/python tests/audio_core_host_test.py app/build/host/audio-core_host app/build/host/tests
