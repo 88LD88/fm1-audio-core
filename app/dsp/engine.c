@@ -31,6 +31,13 @@ static uint32_t stutter_start;
 static uint8_t stutter_captured;
 static uint32_t shatter_phase, shatter_start, shatter_length;
 static uint32_t shatter_rng;
+static uint32_t freeze_start, freeze_length, freeze_phase;
+static uint8_t freeze_captured;
+static uint32_t micro_start, micro_phase, micro_length;
+static uint8_t micro_captured;
+static uint32_t pitch_phase;
+static uint32_t pitch_start_a, pitch_start_b;
+static uint8_t pitch_ready;
 static float smooth_p1, smooth_p2, smooth_mix, mode_fade;
 static uint32_t previous_mode;
 static float filter_l, filter_r;
@@ -197,6 +204,12 @@ void dsp_init(void)
     shatter_phase = shatter_start = 0u;
     shatter_length = 128u;
     shatter_rng = 0x6D2B79F5u;
+    freeze_start = freeze_length = freeze_phase = 0u;
+    freeze_captured = 0u;
+    micro_start = micro_phase = micro_length = 0u;
+    micro_captured = 0u;
+    pitch_phase = pitch_start_a = pitch_start_b = 0u;
+    pitch_ready = 0u;
     smooth_p1 = smooth_p2 = smooth_mix = 0.0f;
     mode_fade = 0.0f;
     previous_mode = DSP_MODE_COUNT;
@@ -251,6 +264,11 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     uint32_t grain_length = 256u + (uint32_t)p->p1 * 1792u / 100u;
     float grain_speed;
     float shatter_speed;
+    uint32_t hold_length = 256u + (uint32_t)p->p1 * 3584u / 100u;
+    float hold_speed = 0.25f + (float)p->p2 * 0.0175f;
+    uint32_t micro_target = 32u + (uint32_t)p->p1 * 480u / 100u;
+    float micro_speed = 0.25f + (float)p->p2 * 0.0375f;
+    float pitch_ratio;
 
     if (previous_mode != mode) {
         previous_mode = mode;
@@ -282,6 +300,11 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     grain_speed = ((float)p2 - 50.0f) * 0.02f;
     shatter_length = 32u + (uint32_t)p1 * 480u / 100u;
     shatter_speed = 0.5f + (float)p2 * 0.025f;
+    hold_length = 256u + (uint32_t)p1 * 3584u / 100u;
+    hold_speed = 0.25f + (float)p2 * 0.0175f;
+    micro_target = 32u + (uint32_t)p1 * 480u / 100u;
+    micro_speed = 0.25f + (float)p2 * 0.0375f;
+    pitch_ratio = 0.5f + (float)p2 * 0.015f;
 
     for (i = 0; i < frames; ++i) {
         smooth_mix += (mix_target - smooth_mix) * 0.0025f;
@@ -299,7 +322,12 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
 
         /* Stutter freezes a captured loop; granular and spectral modes use input history. */
         if (mode != DSP_STUTTER) stutter_captured = 0u;
-        if (mode != DSP_STUTTER || !stutter_captured) {
+        if (mode != DSP_FREEZE && mode != DSP_REVERSE) freeze_captured = 0u;
+        if (mode != DSP_MICROLOOP) micro_captured = 0u;
+        if (mode != DSP_PITCHGRAIN) pitch_ready = 0u;
+        if ((mode != DSP_STUTTER || !stutter_captured) &&
+            ((mode != DSP_FREEZE && mode != DSP_REVERSE) || !freeze_captured) &&
+            (mode != DSP_MICROLOOP || !micro_captured)) {
             manip_buffer[2u * manip_write] = clamp_sample(dry_l);
             manip_buffer[2u * manip_write + 1u] = clamp_sample(dry_r);
             manip_write = (manip_write + 1u) & MANIP_MASK;
@@ -422,6 +450,86 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
                 stutter_phase += (uint32_t)(stutter_rate * 256.0f);
                 if (stutter_phase >= (loop_length << 8)) stutter_phase %= (loop_length << 8);
             }
+            break;
+        }
+
+        case DSP_FREEZE:
+        case DSP_REVERSE: {
+            uint32_t length = hold_length;
+            if (length > MANIP_FRAMES - 128u) length = MANIP_FRAMES - 128u;
+            if (!freeze_captured && manip_filled >= length + 64u) {
+                freeze_length = length;
+                freeze_start = (manip_write - 64u - length) & MANIP_MASK;
+                freeze_phase = 0u;
+                freeze_captured = 1u;
+            }
+            if (freeze_captured && freeze_length > 1u) {
+                uint32_t whole = freeze_phase >> 8;
+                uint32_t next = (whole + 1u) % freeze_length;
+                float frac = (float)(freeze_phase & 255u) * (1.0f / 256.0f);
+                uint32_t read_a, read_b;
+                if (mode == DSP_REVERSE) {
+                    read_a = (freeze_start + freeze_length - 1u - whole) & MANIP_MASK;
+                    read_b = (freeze_start + freeze_length - 1u - next) & MANIP_MASK;
+                } else {
+                    read_a = (freeze_start + whole) & MANIP_MASK;
+                    read_b = (freeze_start + next) & MANIP_MASK;
+                }
+                wet_l = (float)manip_buffer[2u * read_a] +
+                        ((float)manip_buffer[2u * read_b] - (float)manip_buffer[2u * read_a]) * frac;
+                wet_r = (float)manip_buffer[2u * read_a + 1u] +
+                        ((float)manip_buffer[2u * read_b + 1u] - (float)manip_buffer[2u * read_a + 1u]) * frac;
+                freeze_phase += (uint32_t)(hold_speed * 256.0f);
+                if (freeze_phase >= (freeze_length << 8)) freeze_phase %= (freeze_length << 8);
+            }
+            break;
+        }
+
+        case DSP_MICROLOOP: {
+            uint32_t length = micro_target;
+            if (length > 512u) length = 512u;
+            if (!micro_captured && manip_filled >= length + 64u) {
+                micro_length = length;
+                micro_start = (manip_write - 64u - length) & MANIP_MASK;
+                micro_phase = 0u;
+                micro_captured = 1u;
+            }
+            if (micro_captured && micro_length > 1u) {
+                uint32_t whole = (micro_phase >> 8) % micro_length;
+                uint32_t next = (whole + 1u) % micro_length;
+                float frac = (float)(micro_phase & 255u) * (1.0f / 256.0f);
+                uint32_t ra = (micro_start + whole) & MANIP_MASK;
+                uint32_t rb = (micro_start + next) & MANIP_MASK;
+                wet_l = (float)manip_buffer[2u * ra] + ((float)manip_buffer[2u * rb] - (float)manip_buffer[2u * ra]) * frac;
+                wet_r = (float)manip_buffer[2u * ra + 1u] + ((float)manip_buffer[2u * rb + 1u] - (float)manip_buffer[2u * ra + 1u]) * frac;
+                micro_phase += (uint32_t)(micro_speed * 256.0f);
+                if (micro_phase >= (micro_length << 8)) micro_phase %= (micro_length << 8);
+            }
+            break;
+        }
+
+        case DSP_PITCHGRAIN: {
+            float phase = (float)pitch_phase / (float)grain_length;
+            float phase_b = phase < 0.5f ? phase + 0.5f : phase - 0.5f;
+            uint32_t source = (manip_write - 64u - grain_length * 2u) & MANIP_MASK;
+            if (manip_filled >= grain_length * 2u + 64u) {
+                if (!pitch_ready) {
+                    pitch_start_a = source;
+                    pitch_start_b = (source + grain_length) & MANIP_MASK;
+                    pitch_phase = 0u;
+                    phase = 0.0f;
+                    phase_b = 0.5f;
+                    pitch_ready = 1u;
+                }
+                if (pitch_phase == 0u) pitch_start_a = source;
+                if (pitch_phase == grain_length / 2u) pitch_start_b = source;
+                wet_l = read_grain(0u, pitch_start_a, phase, grain_length, pitch_ratio) * 0.7f +
+                        read_grain(0u, pitch_start_b, phase_b, grain_length, pitch_ratio) * 0.7f;
+                wet_r = read_grain(1u, pitch_start_a, phase, grain_length, pitch_ratio) * 0.7f +
+                        read_grain(1u, pitch_start_b, phase_b, grain_length, pitch_ratio) * 0.7f;
+            }
+            ++pitch_phase;
+            if (pitch_phase >= grain_length) pitch_phase = 0u;
             break;
         }
 
