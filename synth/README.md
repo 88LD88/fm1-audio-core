@@ -27,6 +27,8 @@ A separate instrument target for the M-VAVE FM-1. It shares the fm1-base platfor
 
 ## Build
 
+The host compile runs before the device toolchain setup so C/DSP integration failures surface quickly.
+
     python3 tools/build.py synth
     python3 tools/build.py synth --host
 
