@@ -55,6 +55,10 @@ GitHub Actions workflow builds both the device package and host simulator,
 then exercises bypass, filtering, drive, modulation, bitcrush, compression
 and delay with generated stereo audio.
 
+## Hardware validation
+
+Before installing a development build, follow [`docs/HARDWARE-VALIDATION.md`](../docs/HARDWARE-VALIDATION.md). Keep the original firmware and a recovery method available.
+
 ## Current scope and next work
 
 This is the AUDIO CORE FX target. The current firmware is an experimental
