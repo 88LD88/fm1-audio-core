@@ -13,6 +13,9 @@
 #define DELAY_MASK (DELAY_FRAMES - 1u)
 #define MANIP_FRAMES 4096u
 #define MANIP_MASK (MANIP_FRAMES - 1u)
+#define FFT_SIZE 256u
+#define FFT_MASK (FFT_SIZE - 1u)
+#define FFT_HALF (FFT_SIZE / 2u)
 
 /* 372 ms stereo delay and 93 ms stereo capture buffer, both in the pool. */
 static int32_t delay_buffer[DELAY_FRAMES * 2u] PLAT_POOL;
@@ -32,6 +35,17 @@ static float ring_phase;
 static float comp_env_l, comp_env_r;
 static uint32_t crush_count;
 static int32_t crush_l, crush_r;
+
+/* 256-point stereo spectral freeze. All storage is static and pool-resident. */
+static float spec_re_l[FFT_SIZE] PLAT_POOL, spec_im_l[FFT_SIZE] PLAT_POOL;
+static float spec_re_r[FFT_SIZE] PLAT_POOL, spec_im_r[FFT_SIZE] PLAT_POOL;
+static float spec_tmp_re_l[FFT_SIZE] PLAT_POOL, spec_tmp_im_l[FFT_SIZE] PLAT_POOL;
+static float spec_tmp_re_r[FFT_SIZE] PLAT_POOL, spec_tmp_im_r[FFT_SIZE] PLAT_POOL;
+static float spectral_loop_l[FFT_SIZE] PLAT_POOL, spectral_loop_r[FFT_SIZE] PLAT_POOL;
+static float fft_tw_re[FFT_HALF] PLAT_POOL, fft_tw_im[FFT_HALF] PLAT_POOL;
+static float fft_window[FFT_SIZE] PLAT_POOL;
+static uint32_t spectral_capture_pos, spectral_play_pos;
+static uint8_t spectral_frozen;
 
 static float clampf(float x, float lo, float hi)
 {
@@ -65,6 +79,102 @@ static float read_grain(uint32_t channel, uint32_t start, float phase, uint32_t 
     return (a + (b - a) * frac) * window;
 }
 
+static void fft_complex(float *re, float *im, uint32_t inverse)
+{
+    uint32_t i, j = 0, len;
+    for (i = 1; i < FFT_SIZE; ++i) {
+        uint32_t bit = FFT_HALF;
+        while (j & bit) { j ^= bit; bit >>= 1; }
+        j ^= bit;
+        if (i < j) {
+            float t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+        }
+    }
+    for (len = 2u; len <= FFT_SIZE; len <<= 1u) {
+        uint32_t half = len >> 1u, step = FFT_SIZE / len, base;
+        for (base = 0; base < FFT_SIZE; base += len) {
+            uint32_t k;
+            for (k = 0; k < half; ++k) {
+                uint32_t wi = k * step;
+                float wr = fft_tw_re[wi];
+                float wim = inverse ? -fft_tw_im[wi] : fft_tw_im[wi];
+                uint32_t a = base + k, b = a + half;
+                float tr = wr * re[b] - wim * im[b];
+                float ti = wr * im[b] + wim * re[b];
+                re[b] = re[a] - tr;
+                im[b] = im[a] - ti;
+                re[a] += tr;
+                im[a] += ti;
+            }
+        }
+    }
+    if (inverse) {
+        float scale = 1.0f / (float)FFT_SIZE;
+        for (i = 0; i < FFT_SIZE; ++i) { re[i] *= scale; im[i] *= scale; }
+    }
+}
+
+static void spectral_make_frame(uint8_t shift_control, uint8_t blur_control)
+{
+    int32_t shift = ((int32_t)shift_control - 50) * 24 / 50;
+    uint32_t radius = (uint32_t)blur_control * 6u / 100u;
+    uint32_t k, d;
+    fft_complex(spec_re_l, spec_im_l, 0u);
+    fft_complex(spec_re_r, spec_im_r, 0u);
+
+    for (k = 0; k < FFT_SIZE; ++k) {
+        spec_tmp_re_l[k] = spec_re_l[k]; spec_tmp_im_l[k] = spec_im_l[k];
+        spec_tmp_re_r[k] = spec_re_r[k]; spec_tmp_im_r[k] = spec_im_r[k];
+        spec_re_l[k] = spec_im_l[k] = spec_re_r[k] = spec_im_r[k] = 0.0f;
+    }
+    spec_re_l[0] = spec_tmp_re_l[0]; spec_re_r[0] = spec_tmp_re_r[0];
+    for (k = 1u; k < FFT_HALF; ++k) {
+        int32_t dest = (int32_t)k + shift;
+        if (dest > 0 && dest < (int32_t)FFT_HALF) {
+            uint32_t mirror = FFT_SIZE - (uint32_t)dest;
+            spec_re_l[dest] = spec_tmp_re_l[k]; spec_im_l[dest] = spec_tmp_im_l[k];
+            spec_re_r[dest] = spec_tmp_re_r[k]; spec_im_r[dest] = spec_tmp_im_r[k];
+            spec_re_l[mirror] = spec_tmp_re_l[k]; spec_im_l[mirror] = -spec_tmp_im_l[k];
+            spec_re_r[mirror] = spec_tmp_re_r[k]; spec_im_r[mirror] = -spec_tmp_im_r[k];
+        }
+    }
+
+    if (radius) {
+        for (k = 0; k < FFT_SIZE; ++k) {
+            spec_tmp_re_l[k] = spec_re_l[k]; spec_tmp_im_l[k] = spec_im_l[k];
+            spec_tmp_re_r[k] = spec_re_r[k]; spec_tmp_im_r[k] = spec_im_r[k];
+        }
+        for (k = 1u; k < FFT_HALF; ++k) {
+            float sl = 0.0f, sil = 0.0f, sr = 0.0f, sir = 0.0f, weight = 0.0f;
+            for (d = 0u; d <= radius * 2u; ++d) {
+                int32_t bin = (int32_t)k + (int32_t)d - (int32_t)radius;
+                float w = (float)(radius + 1u - (d > radius ? d - radius : radius - d));
+                if (bin > 0 && bin < (int32_t)FFT_HALF) {
+                    sl += spec_tmp_re_l[bin] * w; sil += spec_tmp_im_l[bin] * w;
+                    sr += spec_tmp_re_r[bin] * w; sir += spec_tmp_im_r[bin] * w;
+                    weight += w;
+                }
+            }
+            if (weight > 0.0f) {
+                float il = sl / weight, iil = sil / weight;
+                float ir = sr / weight, iir = sir / weight;
+                uint32_t mirror = FFT_SIZE - k;
+                spec_re_l[k] = il; spec_im_l[k] = iil;
+                spec_re_r[k] = ir; spec_im_r[k] = iir;
+                spec_re_l[mirror] = il; spec_im_l[mirror] = -iil;
+                spec_re_r[mirror] = ir; spec_im_r[mirror] = -iir;
+            }
+        }
+    }
+    fft_complex(spec_re_l, spec_im_l, 1u);
+    fft_complex(spec_re_r, spec_im_r, 1u);
+    for (k = 0; k < FFT_SIZE; ++k) {
+        spectral_loop_l[k] = spec_re_l[k];
+        spectral_loop_r[k] = spec_re_r[k];
+    }
+}
+
 void dsp_init(void)
 {
     delay_write = 0;
@@ -82,6 +192,17 @@ void dsp_init(void)
     comp_env_l = comp_env_r = 0.0f;
     crush_count = 0;
     crush_l = crush_r = 0;
+    spectral_capture_pos = spectral_play_pos = 0u;
+    spectral_frozen = 0u;
+    for (uint32_t i = 0; i < FFT_HALF; ++i) {
+        float phase = -6.2831853071795864769f * (float)i / (float)FFT_SIZE;
+        fft_tw_re[i] = fm_cosf(phase);
+        fft_tw_im[i] = fm_sinf(phase);
+    }
+    for (uint32_t i = 0; i < FFT_SIZE; ++i) {
+        float phase = 6.2831853071795864769f * (float)i / (float)(FFT_SIZE - 1u);
+        fft_window[i] = 0.5f - 0.5f * fm_cosf(phase);
+    }
 }
 
 void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_params_t *p)
@@ -115,7 +236,13 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         float dry_r = in ? (float)in[2u * i + 1u] : 0.0f;
         float wet_l = dry_l, wet_r = dry_r;
 
-        /* Stutter freezes a captured loop; granular mode keeps a rolling history. */
+        if (mode != DSP_SPECTRAL) {
+            spectral_frozen = 0u;
+            spectral_capture_pos = 0u;
+            spectral_play_pos = 0u;
+        }
+
+        /* Stutter freezes a captured loop; granular and spectral modes use input history. */
         if (mode != DSP_STUTTER) stutter_captured = 0u;
         if (mode != DSP_STUTTER || !stutter_captured) {
             manip_buffer[2u * manip_write] = clamp_sample(dry_l);
@@ -239,6 +366,30 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
                 }
                 stutter_phase += (uint32_t)(stutter_rate * 256.0f);
                 if (stutter_phase >= (loop_length << 8)) stutter_phase %= (loop_length << 8);
+            }
+            break;
+        }
+
+        case DSP_SPECTRAL: {
+            if (!spectral_frozen) {
+                uint32_t pos = spectral_capture_pos;
+                spec_re_l[pos] = dry_l * fft_window[pos];
+                spec_re_r[pos] = dry_r * fft_window[pos];
+                spec_im_l[pos] = spec_im_r[pos] = 0.0f;
+                ++spectral_capture_pos;
+                if (spectral_capture_pos >= FFT_SIZE) {
+                    spectral_make_frame(p->p1, p->p2);
+                    spectral_frozen = 1u;
+                    spectral_play_pos = 0u;
+                }
+            } else {
+                uint32_t a = spectral_play_pos;
+                uint32_t b = (a + FFT_HALF) & FFT_MASK;
+                float phase = (float)a / (float)FFT_SIZE;
+                float wa = 0.5f - 0.5f * fm_cosf(phase * TWO_PI);
+                wet_l = spectral_loop_l[a] * wa + spectral_loop_l[b] * (1.0f - wa);
+                wet_r = spectral_loop_r[a] * wa + spectral_loop_r[b] * (1.0f - wa);
+                spectral_play_pos = (spectral_play_pos + 1u) & FFT_MASK;
             }
             break;
         }
