@@ -97,7 +97,7 @@ def main():
 
     # Wavefold and ring modulation must substantially transform incoming material.
     def mode_script(taps, mode):
-        return "".join("tap SEL\\nwait 20\\n" for _ in range(taps)) + f"expect mode {mode}"
+        return "".join("tap SEL\nwait 20\n" for _ in range(taps)) + f"expect mode {mode}"
 
     wave = launch(exe, out / "wavefold", mid, mode_script(7, 7), "wavefold.wav")
     start = next(i for i, frame in enumerate(wave) if frame != (0, 0))
