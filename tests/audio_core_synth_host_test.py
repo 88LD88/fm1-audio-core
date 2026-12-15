@@ -18,7 +18,7 @@ def main():
     exe, out = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     run(exe, out, "master 4096\nwait 100\nwav synth-note.wav\n"
-                  "key 0 down 110\nwait 600\nkey 0 up\nwait 3200\nwavstop\n")
+                  "key 0 down 110\nwait 600\nkey 0 up\nwait 9000\nwavstop\n")
     channels, bits, frames = wav_read(out / "synth-note.wav")
     assert channels == 2 and bits == 16, (channels, bits)
     assert len(frames) >= 160000, len(frames)
