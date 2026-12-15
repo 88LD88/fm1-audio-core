@@ -26,3 +26,8 @@ SPECTRAL	spectral freeze
 SHATTER	shatter slice scrambling
 CHAOS	chaos amount
 SLICE SIZE	slice size
+
+FREEZE	buffer freeze hold
+REVERSE	reverse buffer playback
+MICROLOOP	micro loop repeat
+PITCH GRAIN	pitched granular processing
