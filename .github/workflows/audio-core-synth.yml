@@ -30,7 +30,22 @@ jobs:
         run: uv sync --frozen --group extras
 
       - name: Build AUDIO CORE Synth host simulator first
-        run: .venv/bin/python tools/build.py synth --host
+        id: host_build
+        continue-on-error: true
+        run: set -o pipefail; .venv/bin/python tools/build.py synth --host 2>&1 | tee synth-host-build.log
+
+      - name: Upload Synth host build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-core-synth-host-build-log
+          path: synth-host-build.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Stop if Synth host build failed
+        if: steps.host_build.outcome == 'failure'
+        run: exit 1
 
       - name: Install pinned FM-1 device toolchain
         run: tools/setup_toolchain.sh --only jieli,ac79-sdk,node
