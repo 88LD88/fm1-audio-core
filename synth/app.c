@@ -17,8 +17,6 @@ typedef struct {
 static synth_settings_t set;
 static uint8_t dirty;
 static uint32_t last_buttons;
-static volatile uint32_t midi_count;
-static volatile int32_t last_note = -1;
 static uint32_t key_mask;
 
 static const char *const waves[] = {"SINE", "TRIANGLE", "SAW", "PULSE"};
@@ -77,11 +75,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         uint32_t velocity = pkt >> 24;
         if ((status & 0xF0u) == 0x90u && velocity) {
             synth_note_on((uint8_t)note, (uint8_t)velocity);
-            last_note = (int32_t)note;
-            ++midi_count;
         } else if ((status & 0xF0u) == 0x80u || (status & 0xF0u) == 0x90u) {
             synth_note_off((uint8_t)note);
-            ++midi_count;
         } else if ((status & 0xF0u) == 0xB0u && (pkt >> 16 & 0x7Fu) == 123u) {
             synth_all_notes_off();
         }
@@ -125,7 +120,6 @@ static void input(void)
         if ((keys & bit) && !(key_mask & bit)) {
             uint32_t vel = touch_vel(k);
             synth_note_on(note, (uint8_t)vel);
-            last_note = note;
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | vel << 24, TO_USB);
         } else if (!(keys & bit) && (key_mask & bit)) {
             synth_note_off(note);
@@ -152,7 +146,7 @@ static void input(void)
     d = plat_enc(EN_K4); if (d) add_value(&set.release, d);
     d = plat_enc(EN_PRESET);
     if (d) {
-        set.wave = (uint8_t)((set.wave + d + 4u) % 4u);
+        { int32_t w = ((int32_t)set.wave + d) % 4; if (w < 0) w += 4; set.wave = (uint8_t)w; }
         dirty = 1u;
         app_say("WAVE", waves[set.wave]);
     }
@@ -174,8 +168,6 @@ void app_ui_init(void)
 
 static void draw(void)
 {
-    char a[12], b[12], c[12], d[12];
-    int_text:
     cv_begin(240, 240, C_BLACK);
     cv_text(10, 14, &FONT_B, "AUDIO CORE", C_WHITE);
     cv_text(10, 40, &FONT_XS, "POLY WAVETABLE / FM", C_GRAY);
