@@ -251,6 +251,10 @@ int app_expect(const char *what, int *got)
         *got = (int)dsp_spectral_frozen();
     else if (!strcmp(what, "spectral_peak"))
         *got = (int)dsp_spectral_peak();
+    else if (!strcmp(what, "buffer_frozen"))
+        *got = (int)dsp_buffer_frozen();
+    else if (!strcmp(what, "buffer_peak"))
+        *got = (int)dsp_buffer_peak();
     else
         return 0;
     return 1;
