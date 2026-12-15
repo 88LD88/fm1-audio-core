@@ -1,6 +1,7 @@
 name: AUDIO CORE host test
 
 on:
+  workflow_dispatch:
   push:
     branches: [audio-core-dev]
   pull_request:
