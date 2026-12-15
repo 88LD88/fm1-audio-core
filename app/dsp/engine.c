@@ -380,15 +380,18 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
 
         case DSP_SPECTRAL: {
             if (!spectral_frozen) {
-                uint32_t pos = spectral_capture_pos;
-                spec_re_l[pos] = dry_l * fft_window[pos];
-                spec_re_r[pos] = dry_r * fft_window[pos];
-                spec_im_l[pos] = spec_im_r[pos] = 0.0f;
-                ++spectral_capture_pos;
-                if (spectral_capture_pos >= FFT_SIZE) {
-                    spectral_make_frame(p->p1, p->p2);
-                    spectral_frozen = 1u;
-                    spectral_play_pos = 0u;
+                /* Don't freeze the idle USB stream's silence before Ableton starts playback. */
+                if (fm_fabsf(dry_l) > 128.0f || fm_fabsf(dry_r) > 128.0f) {
+                    uint32_t pos = spectral_capture_pos;
+                    spec_re_l[pos] = dry_l * fft_window[pos];
+                    spec_re_r[pos] = dry_r * fft_window[pos];
+                    spec_im_l[pos] = spec_im_r[pos] = 0.0f;
+                    ++spectral_capture_pos;
+                    if (spectral_capture_pos >= FFT_SIZE) {
+                        spectral_make_frame(p->p1, p->p2);
+                        spectral_frozen = 1u;
+                        spectral_play_pos = 0u;
+                    }
                 }
             } else {
                 uint32_t a = spectral_play_pos;
