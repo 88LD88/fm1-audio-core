@@ -70,10 +70,10 @@ static void draw(void)
     }
     cv_begin(240, 240, C_BLACK);
     cv_text(12, 18, &FONT_B, "AUDIO CORE", C_WHITE);
-    cv_text(12, 58, &FONT_M, "USB AUDIO PROCESSOR", C_GRAY);
+    cv_text(12, 58, &FONT_B, "USB AUDIO PROCESSOR", C_GRAY);
     cv_text(12, 105, &FONT_B, "LOW PASS", filter_enabled ? C_HI : C_DIM);
-    cv_text(12, 145, &FONT_M, "CUTOFF Hz", C_GRAY);
-    cv_text(132, 145, &FONT_M, value, C_WHITE);
+    cv_text(12, 145, &FONT_B, "CUTOFF Hz", C_GRAY);
+    cv_text(132, 145, &FONT_B, value, C_WHITE);
     cv_text(12, 205, &FONT_XS, "FX: BYPASS   K1: CUTOFF", C_GRAY);
     cv_blit(0, 0);
 }
