@@ -34,6 +34,9 @@ jobs:
         continue-on-error: true
         run: set -o pipefail; .venv/bin/python tools/build.py synth --host 2>&1 | tee synth-host-build.log
 
+      - name: Test Synth note rendering
+        run: .venv/bin/python tests/audio_core_synth_host_test.py synth/build/host/audio-core-synth_host synth/build/host/tests
+
       - name: Upload Synth host build log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
