@@ -5,7 +5,7 @@ A separate instrument target for the M-VAVE FM-1. It shares the fm1-base platfor
 ## Current engine
 
 - Eight-voice polyphony with oldest-voice stealing.
-- Four oscillator waveforms: sine, triangle, band-limited saw and pulse.
+- Four interpolated single-cycle wavetable shapes: sine, triangle, saw and pulse.
 - Four-operator FM voice path with adjustable ratio and modulation index.
 - Per-voice ADSR amplitude envelope.
 - LFO pitch modulation.
