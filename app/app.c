@@ -240,9 +240,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "app_renders_in"))
         *got = (int)renders_with_input;
     else if (!strcmp(what, "spectral_frozen"))
-        *got = (int)spectral_frozen;
+        *got = (int)dsp_spectral_frozen();
     else if (!strcmp(what, "spectral_peak"))
-        *got = (int)spectral_peak;
+        *got = (int)dsp_spectral_peak();
     else
         return 0;
     return 1;
