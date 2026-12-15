@@ -1,123 +1,113 @@
 /* SPDX-License-Identifier: MPL-2.0
- * AUDIO CORE: USB audio-through processor with a stereo one-pole low-pass.
+ * AUDIO CORE: performance-oriented USB multi-effects processor.
  */
-#include "fastmath.h"
+#include "dsp/engine.h"
 
-#define AUDIO_MAX 8388607.0f
-#define TWO_PI 6.2831853071795864769f
-#define SAMPLE_RATE 44100.0f
 #define SETTINGS_MAGIC 0x41434F52u
 
 typedef struct {
     uint32_t magic;
-    uint16_t cutoff_hz;
-    uint8_t filter_enabled;
-    uint8_t reserved;
+    uint8_t mode;
+    uint8_t enabled;
+    uint8_t mix;
+    uint8_t p1;
+    uint8_t p2;
+    uint8_t reserved[3];
 } settings_t;
 
 static settings_t settings;
 static uint8_t settings_dirty;
-static float filter_l, filter_r;
-static float alpha = 0.631f;
 static uint32_t last_buttons;
 static uint32_t renders_with_input;
 
-static void update_filter(void)
-{
-    float x = TWO_PI * (float)settings.cutoff_hz / SAMPLE_RATE;
-    alpha = x / (1.0f + x);
-}
+static const char *const MODE_NAME[DSP_MODE_COUNT] = {
+    "LOW PASS", "HIGH PASS", "DRIVE", "TREMOLO", "BITCRUSH", "COMPRESSOR", "DELAY"
+};
 
 static void settings_defaults(void)
 {
     settings.magic = SETTINGS_MAGIC;
-    settings.cutoff_hz = 12000u;
-    settings.filter_enabled = 1u;
-    settings.reserved = 0u;
+    settings.mode = DSP_LOWPASS;
+    settings.enabled = 1u;
+    settings.mix = 100u;
+    settings.p1 = 66u;
+    settings.p2 = 35u;
+    settings.reserved[0] = settings.reserved[1] = settings.reserved[2] = 0u;
 }
 
 static void settings_load(void)
 {
     if (plat_store_load(OBJ_SETTINGS, &settings, sizeof settings) != (int)sizeof settings ||
         settings.magic != SETTINGS_MAGIC ||
-        settings.cutoff_hz < 100u || settings.cutoff_hz > 18000u ||
-        settings.filter_enabled > 1u)
+        settings.mode >= DSP_MODE_COUNT ||
+        settings.enabled > 1u ||
+        settings.mix > 100u ||
+        settings.p1 > 100u ||
+        settings.p2 > 100u)
         settings_defaults();
-    settings_dirty = 0;
-    update_filter();
+    settings_dirty = 0u;
 }
 
 void app_init(void)
 {
     settings_load();
+    dsp_init();
     plat_usb_audio_route(1);
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     const int32_t *in = plat_usb_audio_in();
-    uint32_t i;
+    dsp_params_t params;
     (void)master_q12; /* The platform applies MASTER to the completed render. */
 
-    if (!in) {
-        for (i = 0; i < 2u * n; ++i) lr[i] = 0;
-        return;
-    }
-    ++renders_with_input;
-
-    for (i = 0; i < n; ++i) {
-        float l = (float)in[2u * i];
-        float r = (float)in[2u * i + 1u];
-
-        if (settings.filter_enabled) {
-            filter_l += alpha * (l - filter_l);
-            filter_r += alpha * (r - filter_r);
-            l = filter_l;
-            r = filter_r;
-        } else {
-            /* Keep the filter state aligned with the input for click-free re-entry. */
-            filter_l = l;
-            filter_r = r;
-        }
-
-        if (l > AUDIO_MAX) l = AUDIO_MAX;
-        if (l < -AUDIO_MAX) l = -AUDIO_MAX;
-        if (r > AUDIO_MAX) r = AUDIO_MAX;
-        if (r < -AUDIO_MAX) r = -AUDIO_MAX;
-        lr[2u * i] = (int32_t)l;
-        lr[2u * i + 1u] = (int32_t)r;
-    }
+    params.mode = settings.mode;
+    params.enabled = settings.enabled;
+    params.mix = settings.mix;
+    params.p1 = settings.p1;
+    params.p2 = settings.p2;
+    if (in)
+        ++renders_with_input;
+    dsp_process(lr, in, n, &params);
 }
 
-void app_panic(void)
+void app_panic(void) { dsp_init(); }
+
+static void int_text(uint32_t value, char *out)
 {
-    filter_l = 0.0f;
-    filter_r = 0.0f;
+    char reverse[12];
+    uint32_t n = 0, i = 0;
+    do {
+        reverse[n++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value && n < 11u);
+    while (n) out[i++] = reverse[--n];
+    out[i] = 0;
 }
 
 static void draw(void)
 {
-    char value[16], rev[8];
-    uint32_t hz = settings.cutoff_hz;
-    int n = 0, j = 0;
-
-    do {
-        rev[n++] = (char)('0' + hz % 10u);
-        hz /= 10u;
-    } while (hz && n < 7);
-    while (n) value[j++] = rev[--n];
-    value[j] = 0;
+    char p1[12], p2[12], mix[12];
+    int_text(settings.p1, p1);
+    int_text(settings.p2, p2);
+    int_text(settings.mix, mix);
 
     cv_begin(240, 240, C_BLACK);
-    cv_text(12, 18, &FONT_B, "AUDIO CORE", C_WHITE);
-    cv_text(12, 54, &FONT_XS, "USB AUDIO PROCESSOR", C_GRAY);
-    cv_text(12, 98, &FONT_B, "LOW PASS", settings.filter_enabled ? C_HI : C_DIM);
-    cv_text(12, 138, &FONT_XS, "CUTOFF (HZ)", C_GRAY);
-    cv_text(132, 134, &FONT_B, value, C_WHITE);
-    cv_text(12, 190, &FONT_XS, "FX: BYPASS", C_GRAY);
-    cv_text(12, 208, &FONT_XS, "K1: CUTOFF   SAVE: STORE", C_GRAY);
+    cv_text(12, 16, &FONT_B, "AUDIO CORE", C_WHITE);
+    cv_text(12, 48, &FONT_XS, "USB MULTI-EFFECTS", C_GRAY);
+    cv_text(12, 82, &FONT_B, MODE_NAME[settings.mode],
+            settings.enabled ? C_HI : C_DIM);
+    cv_text(12, 112, &FONT_XS, settings.enabled ? "EFFECT ON" : "BYPASS", C_WHITE);
+    cv_text(12, 148, &FONT_XS, "P1", C_GRAY);
+    cv_text(36, 144, &FONT_B, p1, C_WHITE);
+    cv_text(84, 148, &FONT_XS, "P2", C_GRAY);
+    cv_text(108, 144, &FONT_B, p2, C_WHITE);
+    cv_text(156, 148, &FONT_XS, "MIX", C_GRAY);
+    cv_text(192, 144, &FONT_B, mix, C_WHITE);
+    cv_text(12, 190, &FONT_XS, "SEL: NEXT FX   FX: BYPASS", C_GRAY);
+    cv_text(12, 208, &FONT_XS, "K1: P1  K2: P2  K3: MIX", C_GRAY);
     if (settings_dirty)
-        cv_text(204, 18, &FONT_XS, "*", C_HI);
+        cv_text(220, 16, &FONT_XS, "*", C_HI);
     cv_blit(0, 0);
 }
 
@@ -128,25 +118,37 @@ void app_ui_init(void)
     draw();
 }
 
+static void change_parameter(uint8_t *value, int32_t delta)
+{
+    int32_t next = (int32_t)*value + delta * 2;
+    if (next < 0) next = 0;
+    if (next > 100) next = 100;
+    if ((uint8_t)next != *value) {
+        *value = (uint8_t)next;
+        settings_dirty = 1u;
+    }
+}
+
 static void input(void)
 {
     uint32_t buttons = plat_buttons();
     int32_t delta;
 
     if ((buttons & (1u << B_FX)) && !(last_buttons & (1u << B_FX))) {
-        settings.filter_enabled = (uint8_t)!settings.filter_enabled;
+        settings.enabled = (uint8_t)!settings.enabled;
+        settings_dirty = 1u;
+    }
+    if ((buttons & (1u << B_SEL)) && !(last_buttons & (1u << B_SEL))) {
+        settings.mode = (uint8_t)((settings.mode + 1u) % DSP_MODE_COUNT);
         settings_dirty = 1u;
     }
 
     delta = plat_enc(EN_K1);
-    if (delta) {
-        int32_t next = (int32_t)settings.cutoff_hz + delta * 250;
-        if (next < 100) next = 100;
-        if (next > 18000) next = 18000;
-        settings.cutoff_hz = (uint16_t)next;
-        settings_dirty = 1u;
-        update_filter();
-    }
+    if (delta) change_parameter(&settings.p1, delta);
+    delta = plat_enc(EN_K2);
+    if (delta) change_parameter(&settings.p2, delta);
+    delta = plat_enc(EN_K3);
+    if (delta) change_parameter(&settings.mix, delta);
 
     if ((buttons & (1u << B_SAVE)) && !(last_buttons & (1u << B_SAVE))) {
         if (plat_store_save(OBJ_SETTINGS, &settings, sizeof settings) == 0)
@@ -154,25 +156,26 @@ static void input(void)
     }
 
     last_buttons = buttons;
-    plat_leds(settings.filter_enabled ? (1u << B_FX) : 0u, 0);
+    plat_leds(settings.enabled ? (1u << B_FX) : 0u, 0);
 }
 
-void app_frame(void)
-{
-    input();
-    draw();
-}
-
+void app_frame(void) { input(); draw(); }
 void app_input_only(void) { input(); }
 void app_say(const char *a, const char *b) { (void)a; (void)b; }
 
 #ifdef PLAT_HOST
 int app_expect(const char *what, int *got)
 {
-    if (!strcmp(what, "filter_enabled"))
-        *got = settings.filter_enabled;
-    else if (!strcmp(what, "cutoff_hz"))
-        *got = settings.cutoff_hz;
+    if (!strcmp(what, "mode"))
+        *got = settings.mode;
+    else if (!strcmp(what, "enabled"))
+        *got = settings.enabled;
+    else if (!strcmp(what, "mix"))
+        *got = settings.mix;
+    else if (!strcmp(what, "p1"))
+        *got = settings.p1;
+    else if (!strcmp(what, "p2"))
+        *got = settings.p2;
     else if (!strcmp(what, "dirty"))
         *got = settings_dirty;
     else if (!strcmp(what, "app_renders_in"))
