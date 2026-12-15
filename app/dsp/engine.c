@@ -235,6 +235,20 @@ void dsp_init(void)
 
 uint32_t dsp_spectral_frozen(void) { return (uint32_t)spectral_frozen; }
 int32_t dsp_spectral_peak(void) { return (int32_t)spectral_peak; }
+uint32_t dsp_buffer_frozen(void) { return (uint32_t)freeze_captured; }
+int32_t dsp_buffer_peak(void)
+{
+    uint32_t i;
+    float peak = 0.0f;
+    if (!freeze_captured) return 0;
+    for (i = 0; i < freeze_length; ++i) {
+        float l = fm_fabsf((float)manip_buffer[2u * ((freeze_start + i) & MANIP_MASK)]);
+        float r = fm_fabsf((float)manip_buffer[2u * ((freeze_start + i) & MANIP_MASK) + 1u]);
+        if (l > peak) peak = l;
+        if (r > peak) peak = r;
+    }
+    return (int32_t)peak;
+}
 
 void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_params_t *p)
 {
