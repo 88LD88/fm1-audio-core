@@ -22,6 +22,8 @@ static uint32_t manip_write;
 static uint32_t manip_filled;
 static uint32_t stutter_phase; /* Q8.8 playback phase */
 static uint32_t grain_phase;
+static uint32_t stutter_start;
+static uint8_t stutter_captured;
 static float filter_l, filter_r;
 static float tremolo_phase;
 static float ring_phase;
@@ -61,6 +63,8 @@ void dsp_init(void)
     manip_filled = 0;
     stutter_phase = 0;
     grain_phase = 0;
+    stutter_start = 0;
+    stutter_captured = 0;
     filter_l = filter_r = 0.0f;
     tremolo_phase = 0.0f;
     ring_phase = 0.0f;
@@ -100,11 +104,14 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         float dry_r = in ? (float)in[2u * i + 1u] : 0.0f;
         float wet_l = dry_l, wet_r = dry_r;
 
-        /* Maintain a rolling stereo history for stutter and granular modes. */
-        manip_buffer[2u * manip_write] = clamp_sample(dry_l);
-        manip_buffer[2u * manip_write + 1u] = clamp_sample(dry_r);
-        manip_write = (manip_write + 1u) & MANIP_MASK;
-        if (manip_filled < MANIP_FRAMES) ++manip_filled;
+        /* Stutter freezes a captured loop; granular mode keeps a rolling history. */
+        if (mode != DSP_STUTTER) stutter_captured = 0u;
+        if (mode != DSP_STUTTER || !stutter_captured) {
+            manip_buffer[2u * manip_write] = clamp_sample(dry_l);
+            manip_buffer[2u * manip_write + 1u] = clamp_sample(dry_r);
+            manip_write = (manip_write + 1u) & MANIP_MASK;
+            if (manip_filled < MANIP_FRAMES) ++manip_filled;
+        }
 
         switch (mode) {
         case DSP_LOWPASS:
@@ -205,8 +212,13 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
 
         case DSP_STUTTER: {
             uint32_t read;
-            if (manip_filled >= loop_length) {
-                read = (manip_write - loop_length + (stutter_phase >> 8)) & MANIP_MASK;
+            if (!stutter_captured && manip_filled >= loop_length) {
+                stutter_start = (manip_write - loop_length) & MANIP_MASK;
+                stutter_captured = 1u;
+                stutter_phase = 0u;
+            }
+            if (stutter_captured) {
+                read = (stutter_start + (stutter_phase >> 8)) & MANIP_MASK;
                 wet_l = (float)manip_buffer[2u * read];
                 wet_r = (float)manip_buffer[2u * read + 1u];
                 stutter_phase += (uint32_t)(stutter_rate * 256.0f);
