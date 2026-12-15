@@ -50,7 +50,8 @@ static uint32_t wrap_index(int32_t index)
 static float read_grain(uint32_t channel, float phase, uint32_t length, float speed)
 {
     float offset = phase * (float)length * speed;
-    int32_t index = (int32_t)manip_write - 64 - (int32_t)offset;
+    float reverse_start = speed < 0.0f ? (float)length * -speed : 0.0f;
+    int32_t index = (int32_t)manip_write - 64 - (int32_t)(reverse_start + offset);
     float window = 1.0f - (phase < 0.5f ? (1.0f - 2.0f * phase) : (2.0f * phase - 1.0f));
     float sample = (float)manip_buffer[2u * wrap_index(index) + channel];
     return sample * window;
@@ -94,10 +95,11 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     float ring_rate = 20.0f + (float)p->p1 * 9.8f;
     float ring_depth = (float)p->p2 * 0.01f;
     float fold_gain = 1.0f + (float)p->p1 * 0.12f;
+    float fold_bias = ((float)p->p2 - 50.0f) * 0.02f;
     uint32_t loop_length = 128u + (uint32_t)p->p1 * 3968u / 100u;
     float stutter_rate = 0.5f + (float)p->p2 * 0.015f;
     uint32_t grain_length = 256u + (uint32_t)p->p1 * 1792u / 100u;
-    float grain_speed = ((float)p->p2 - 50.0f) * 0.04f;
+    float grain_speed = ((float)p->p2 - 50.0f) * 0.02f;
 
     for (i = 0; i < frames; ++i) {
         float dry_l = in ? (float)in[2u * i] : 0.0f;
@@ -188,8 +190,8 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         }
 
         case DSP_WAVEFOLD: {
-            float l = dry_l / AUDIO_MAX * fold_gain + 16.0f;
-            float r = dry_r / AUDIO_MAX * fold_gain + 16.0f;
+            float l = dry_l / AUDIO_MAX * fold_gain + fold_bias + 16.0f;
+            float r = dry_r / AUDIO_MAX * fold_gain + fold_bias + 16.0f;
             l -= (float)(int32_t)(l * 0.25f) * 4.0f;
             r -= (float)(int32_t)(r * 0.25f) * 4.0f;
             if (l > 2.0f) l = 4.0f - l;
