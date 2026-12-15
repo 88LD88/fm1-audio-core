@@ -2,12 +2,16 @@
  * AUDIO CORE Synth: eight-voice wavetable and four-operator FM engine.
  */
 #include "fastmath.h"
+#include "plat.h"
 #include "synth.h"
 
 #define SR 44100.0f
 #define PI2 6.2831853071795864769f
 #define MAX24 8388607.0f
 #define VOICES 8u
+#define TABLE_BITS 8u
+#define TABLE_SIZE (1u << TABLE_BITS)
+#define TABLE_MASK (TABLE_SIZE - 1u)
 
 typedef struct {
     uint8_t note;
@@ -22,6 +26,7 @@ typedef struct {
 
 enum { ENV_OFF, ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE };
 static voice_t voices[VOICES];
+static float wave_table[SYNTH_WAVE_COUNT][TABLE_SIZE] PLAT_POOL;
 static uint32_t age_counter;
 static float lfo_phase;
 static float filter_l, filter_r;
@@ -38,38 +43,14 @@ static float wrap_phase(float p)
     return p;
 }
 
-static float poly_blep(float t, float dt)
+static float oscillator(float phase, uint8_t wave)
 {
-    if (t < dt) {
-        t /= dt;
-        return t + t - t * t - 1.0f;
-    }
-    if (t > 1.0f - dt) {
-        t = (t - 1.0f) / dt;
-        return t * t + t + t + 1.0f;
-    }
-    return 0.0f;
-}
-
-static float oscillator(float phase, float hz, uint8_t wave)
-{
-    float dt = clampf(hz / SR, 0.000001f, 0.45f);
-    float s;
-    switch (wave % SYNTH_WAVE_COUNT) {
-    case SYNTH_WAVE_TRIANGLE:
-        s = 1.0f - 4.0f * (phase < 0.5f ? phase : 1.0f - phase);
-        return s;
-    case SYNTH_WAVE_SAW:
-        s = 2.0f * phase - 1.0f;
-        return s - poly_blep(phase, dt);
-    case SYNTH_WAVE_PULSE:
-        s = phase < 0.5f ? 1.0f : -1.0f;
-        s += poly_blep(phase, dt);
-        s -= poly_blep(wrap_phase(phase + 0.5f), dt);
-        return s;
-    default:
-        return fm_sinf(phase * PI2);
-    }
+    float position = wrap_phase(phase) * (float)TABLE_SIZE;
+    uint32_t index = (uint32_t)position & TABLE_MASK;
+    uint32_t next = (index + 1u) & TABLE_MASK;
+    float fraction = position - (float)(uint32_t)position;
+    const float *table = wave_table[wave % SYNTH_WAVE_COUNT];
+    return table[index] + (table[next] - table[index]) * fraction;
 }
 
 static float envelope(voice_t *v, const synth_params_t *p)
@@ -114,6 +95,13 @@ void synth_init(void)
     }
     age_counter = 0;
     lfo_phase = filter_l = filter_r = 0.0f;
+    for (i = 0; i < TABLE_SIZE; ++i) {
+        float phase = (float)i / (float)TABLE_SIZE;
+        wave_table[SYNTH_WAVE_SINE][i] = fm_sinf(phase * PI2);
+        wave_table[SYNTH_WAVE_TRIANGLE][i] = 1.0f - 4.0f * (phase < 0.5f ? phase : 1.0f - phase);
+        wave_table[SYNTH_WAVE_SAW][i] = 2.0f * phase - 1.0f;
+        wave_table[SYNTH_WAVE_PULSE][i] = phase < 0.5f ? 1.0f : -1.0f;
+    }
 }
 
 void synth_note_on(uint8_t note, uint8_t velocity)
@@ -189,16 +177,16 @@ void synth_process(int32_t *stereo, uint32_t frames, const synth_params_t *p, ui
             hz *= fm_exp2f(lfo * clampf(p->lfo_depth, 0.0f, 1.0f) * 0.5f / 12.0f);
             base_inc = hz / SR;
             if (p->fm_enabled) {
-                float mod1 = oscillator(v->phase[1], hz * clampf(p->fm_ratio, 0.25f, 16.0f), SYNTH_WAVE_SINE);
-                float mod2 = oscillator(v->phase[2], hz * 2.0f, SYNTH_WAVE_SINE);
-                float mod3 = oscillator(v->phase[3], hz * 3.0f, SYNTH_WAVE_SINE);
+                float mod1 = oscillator(v->phase[1], SYNTH_WAVE_SINE);
+                float mod2 = oscillator(v->phase[2], SYNTH_WAVE_SINE);
+                float mod3 = oscillator(v->phase[3], SYNTH_WAVE_SINE);
                 float index = clampf(p->fm_index, 0.0f, 12.0f);
                 phase_mod = (mod1 + mod2 * 0.35f + mod3 * 0.15f) * index;
                 v->phase[1] = wrap_phase(v->phase[1] + base_inc * clampf(p->fm_ratio, 0.25f, 16.0f));
                 v->phase[2] = wrap_phase(v->phase[2] + base_inc * 2.0f);
                 v->phase[3] = wrap_phase(v->phase[3] + base_inc * 3.0f);
             }
-            sig = oscillator(wrap_phase(v->phase[0] + phase_mod / PI2), hz, p->wave);
+            sig = oscillator(wrap_phase(v->phase[0] + phase_mod / PI2), p->wave);
             v->phase[0] = wrap_phase(v->phase[0] + base_inc);
             amp = (float)v->velocity / 127.0f;
             mix += sig * env * amp;
