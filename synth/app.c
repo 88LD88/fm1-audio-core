@@ -18,6 +18,7 @@ static synth_settings_t set;
 static uint8_t dirty;
 static uint32_t last_buttons;
 static uint32_t key_mask;
+static uint8_t page;
 
 /* Main-loop key events cross into the audio callback through a small SPSC queue. */
 typedef struct { uint8_t note, velocity; } note_event_t;
@@ -158,15 +159,28 @@ static void input(void)
         set.wave = (uint8_t)((set.wave + 1u) % 4u); dirty = 1u;
         app_say("WAVE", waves[set.wave]);
     }
+    if ((buttons & (1u << B_ENV)) && !(last_buttons & (1u << B_ENV))) {
+        page = 1u; app_say("PAGE", "ENVELOPE");
+    }
+    if ((buttons & (1u << B_LFO)) && !(last_buttons & (1u << B_LFO))) {
+        page = 2u; app_say("PAGE", "MODULATION");
+    }
+    if ((buttons & (1u << B_HOME)) && !(last_buttons & (1u << B_HOME))) {
+        page = 0u; app_say("PAGE", "OSCILLATOR");
+    }
     if ((buttons & (1u << B_OCTDN)) && !(last_buttons & (1u << B_OCTDN)) && set.octave)
         --set.octave, dirty = 1u;
     if ((buttons & (1u << B_OCTUP)) && !(last_buttons & (1u << B_OCTUP)) && set.octave < 4)
         ++set.octave, dirty = 1u;
 
-    d = plat_enc(EN_K1); if (d) add_value(&set.cutoff, d);
-    d = plat_enc(EN_K2); if (d) add_value(&set.index, d);
-    d = plat_enc(EN_K3); if (d) add_value(&set.attack, d);
-    d = plat_enc(EN_K4); if (d) add_value(&set.release, d);
+    d = plat_enc(EN_K1);
+    if (d) add_value(page == 1u ? &set.attack : page == 2u ? &set.lfo_rate : &set.cutoff, d);
+    d = plat_enc(EN_K2);
+    if (d) add_value(page == 1u ? &set.decay : page == 2u ? &set.lfo_depth : &set.resonance, d);
+    d = plat_enc(EN_K3);
+    if (d) add_value(page == 1u ? &set.sustain : &set.ratio, d);
+    d = plat_enc(EN_K4);
+    if (d) add_value(page == 1u ? &set.release : &set.index, d);
     d = plat_enc(EN_PRESET);
     if (d) {
         { int32_t w = ((int32_t)set.wave + d) % 4; if (w < 0) w += 4; set.wave = (uint8_t)w; }
@@ -196,9 +210,19 @@ static void draw(void)
     cv_text(10, 40, &FONT_XS, "POLY WAVETABLE / FM", C_GRAY);
     cv_text(10, 76, &FONT_B, waves[set.wave], C_HI);
     cv_text(150, 76, &FONT_B, set.fm ? "FM ON" : "FM OFF", C_WHITE);
-    cv_text(10, 112, &FONT_XS, "K1 CUTOFF  K2 FM INDEX", C_GRAY);
-    cv_text(10, 132, &FONT_XS, "K3 ATTACK   K4 RELEASE", C_GRAY);
+    cv_text(10, 106, &FONT_XS, page == 1u ? "ENVELOPE" : page == 2u ? "MODULATION" : "OSC / FILTER", C_HI);
+    if (page == 1u) {
+        cv_text(10, 126, &FONT_XS, "K1 ATTACK   K2 DECAY", C_GRAY);
+        cv_text(10, 146, &FONT_XS, "K3 SUSTAIN  K4 RELEASE", C_GRAY);
+    } else if (page == 2u) {
+        cv_text(10, 126, &FONT_XS, "K1 LFO RATE K2 LFO DEPTH", C_GRAY);
+        cv_text(10, 146, &FONT_XS, "K3 FM RATIO K4 FM INDEX", C_GRAY);
+    } else {
+        cv_text(10, 126, &FONT_XS, "K1 CUTOFF   K2 RESONANCE", C_GRAY);
+        cv_text(10, 146, &FONT_XS, "K3 FM RATIO K4 FM INDEX", C_GRAY);
+    }
     cv_text(10, 172, &FONT_XS, "SEL WAVE  FX FM  SAVE PATCH", C_GRAY);
+    cv_text(10, 188, &FONT_XS, "ENV / LFO PAGES  HOME RESET", C_GRAY);
     cv_text(10, 198, &FONT_XS, "MIDI IN: USB / TRS", C_GRAY);
     if (dirty) cv_text(220, 14, &FONT_XS, "*", C_HI);
     cv_blit(0, 0);
