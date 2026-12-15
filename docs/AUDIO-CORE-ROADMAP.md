@@ -23,7 +23,8 @@ generator or oscillator voice engine.
 - [x] Audio-rate ring modulation of incoming audio.
 - [x] Rolling-buffer stutter/repeat processor.
 - [x] Two-overlap granular playback of a rolling stereo capture buffer.
-- [ ] Add freeze/hold capture control, reverse, variable playback and slice triggering.
+- [x] Add freeze/hold capture, reverse playback, variable speed and micro-loop retriggering.
+- [x] Add pitch-shifted overlapping grain playback with bounded stereo history.
 - [ ] Add feedback routing and effect ordering / serial or parallel chains.
 
 ## Phase 3 — deeper time and spectral processing
@@ -32,6 +33,7 @@ generator or oscillator voice engine.
 - [ ] Buffer freeze, loop slicing, tape-stop, micro-loop and beat-repeat tools.
 - [x] 256-point stereo FFT spectral freeze with bin shifting and blur/smear.
 - [x] Shatter mode: bounded, chaotic forward/reverse slice-jumping through recent stereo audio.
+- [x] Freeze/reverse capture modes, micro-loop retrigger and pitch-grain resampling.
 - [x] Smoothed parameter controls and mode-entry wet fade to reduce zipper noise and switching clicks.
 - [ ] Expand to live spectral resynthesis, spectral feedback and richer phase manipulation.
 - [ ] Convolution/reverb and richer modulation effects where CPU permits.
