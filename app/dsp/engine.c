@@ -22,6 +22,8 @@ static uint32_t manip_write;
 static uint32_t manip_filled;
 static uint32_t stutter_phase; /* Q8.8 playback phase */
 static uint32_t grain_phase;
+static uint32_t grain_start_a, grain_start_b;
+static uint8_t grain_ready;
 static uint32_t stutter_start;
 static uint8_t stutter_captured;
 static float filter_l, filter_r;
@@ -47,14 +49,20 @@ static uint32_t wrap_index(int32_t index)
     return (uint32_t)index & MANIP_MASK;
 }
 
-static float read_grain(uint32_t channel, float phase, uint32_t length, float speed)
+static float read_grain(uint32_t channel, uint32_t start, float phase, uint32_t length, float speed)
 {
     float offset = phase * (float)length * speed;
-    float reverse_start = speed < 0.0f ? (float)length * -speed : 0.0f;
-    int32_t index = (int32_t)manip_write - 64 - (int32_t)(reverse_start + offset);
-    float window = 1.0f - (phase < 0.5f ? (1.0f - 2.0f * phase) : (2.0f * phase - 1.0f));
-    float sample = (float)manip_buffer[2u * wrap_index(index) + channel];
-    return sample * window;
+    int32_t whole = (int32_t)offset;
+    float frac;
+    int32_t index;
+    float a, b, window;
+    if ((float)whole > offset) --whole;
+    frac = offset - (float)whole;
+    index = (int32_t)start + whole;
+    a = (float)manip_buffer[2u * wrap_index(index) + channel];
+    b = (float)manip_buffer[2u * wrap_index(index + 1) + channel];
+    window = 1.0f - (phase < 0.5f ? (1.0f - 2.0f * phase) : (2.0f * phase - 1.0f));
+    return (a + (b - a) * frac) * window;
 }
 
 void dsp_init(void)
@@ -64,6 +72,8 @@ void dsp_init(void)
     manip_filled = 0;
     stutter_phase = 0;
     grain_phase = 0;
+    grain_start_a = grain_start_b = 0;
+    grain_ready = 0;
     stutter_start = 0;
     stutter_captured = 0;
     filter_l = filter_r = 0.0f;
@@ -234,14 +244,24 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         }
 
         case DSP_GRAIN: {
-            float phase = (float)(grain_phase % grain_length) / (float)grain_length;
+            float phase = (float)grain_phase / (float)grain_length;
             float phase_b = phase < 0.5f ? phase + 0.5f : phase - 0.5f;
+            uint32_t source_start = (manip_write - 64u - (grain_speed >= 0.0f ? grain_length : 0u)) & MANIP_MASK;
             if (manip_filled >= grain_length + 64u) {
-                wet_l = read_grain(0u, phase, grain_length, grain_speed) +
-                        read_grain(0u, phase_b, grain_length, grain_speed);
-                wet_r = read_grain(1u, phase, grain_length, grain_speed) +
-                        read_grain(1u, phase_b, grain_length, grain_speed);
-                /* Two overlapping triangular grains keep the output continuous. */
+                if (!grain_ready) {
+                    grain_start_a = source_start;
+                    grain_start_b = (source_start + (uint32_t)(grain_length * 0.5f * grain_speed)) & MANIP_MASK;
+                    grain_phase = 0u;
+                    phase = 0.0f;
+                    phase_b = 0.5f;
+                    grain_ready = 1u;
+                }
+                if (grain_phase == 0u) grain_start_a = source_start;
+                if (grain_phase == grain_length / 2u) grain_start_b = source_start;
+                wet_l = read_grain(0u, grain_start_a, phase, grain_length, grain_speed) +
+                        read_grain(0u, grain_start_b, phase_b, grain_length, grain_speed);
+                wet_r = read_grain(1u, grain_start_a, phase, grain_length, grain_speed) +
+                        read_grain(1u, grain_start_b, phase_b, grain_length, grain_speed);
             }
             ++grain_phase;
             if (grain_phase >= grain_length) grain_phase = 0u;
