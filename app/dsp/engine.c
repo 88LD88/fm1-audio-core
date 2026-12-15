@@ -20,7 +20,8 @@ static int32_t manip_buffer[MANIP_FRAMES * 2u] PLAT_POOL;
 static uint32_t delay_write;
 static uint32_t manip_write;
 static uint32_t manip_filled;
-static uint32_t stutter_phase;
+static uint32_t stutter_phase; /* Q8.8 playback phase */
+static uint32_t grain_phase;
 static float filter_l, filter_r;
 static float tremolo_phase;
 static float ring_phase;
@@ -59,6 +60,7 @@ void dsp_init(void)
     manip_write = 0;
     manip_filled = 0;
     stutter_phase = 0;
+    grain_phase = 0;
     filter_l = filter_r = 0.0f;
     tremolo_phase = 0.0f;
     ring_phase = 0.0f;
@@ -204,17 +206,17 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         case DSP_STUTTER: {
             uint32_t read;
             if (manip_filled >= loop_length) {
-                read = (manip_write - loop_length + stutter_phase) & MANIP_MASK;
+                read = (manip_write - loop_length + (stutter_phase >> 8)) & MANIP_MASK;
                 wet_l = (float)manip_buffer[2u * read];
                 wet_r = (float)manip_buffer[2u * read + 1u];
-                stutter_phase += (uint32_t)(stutter_rate * 16.0f);
-                if (stutter_phase >= loop_length) stutter_phase %= loop_length;
+                stutter_phase += (uint32_t)(stutter_rate * 256.0f);
+                if (stutter_phase >= (loop_length << 8)) stutter_phase %= (loop_length << 8);
             }
             break;
         }
 
         case DSP_GRAIN: {
-            float phase = (float)(stutter_phase % grain_length) / (float)grain_length;
+            float phase = (float)(grain_phase % grain_length) / (float)grain_length;
             float phase_b = phase < 0.5f ? phase + 0.5f : phase - 0.5f;
             if (manip_filled >= grain_length + 64u) {
                 wet_l = 0.5f * (read_grain(0u, phase, grain_length, grain_speed) +
@@ -223,8 +225,8 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
                                 read_grain(1u, phase_b, grain_length, grain_speed));
                 /* Two overlapping triangular grains keep the output continuous. */
             }
-            ++stutter_phase;
-            if (stutter_phase >= grain_length) stutter_phase = 0u;
+            ++grain_phase;
+            if (grain_phase >= grain_length) grain_phase = 0u;
             break;
         }
         }
