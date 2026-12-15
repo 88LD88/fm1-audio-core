@@ -233,10 +233,10 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
             float phase = (float)(grain_phase % grain_length) / (float)grain_length;
             float phase_b = phase < 0.5f ? phase + 0.5f : phase - 0.5f;
             if (manip_filled >= grain_length + 64u) {
-                wet_l = 0.5f * (read_grain(0u, phase, grain_length, grain_speed) +
-                                read_grain(0u, phase_b, grain_length, grain_speed));
-                wet_r = 0.5f * (read_grain(1u, phase, grain_length, grain_speed) +
-                                read_grain(1u, phase_b, grain_length, grain_speed));
+                wet_l = read_grain(0u, phase, grain_length, grain_speed) +
+                        read_grain(0u, phase_b, grain_length, grain_speed);
+                wet_r = read_grain(1u, phase, grain_length, grain_speed) +
+                        read_grain(1u, phase_b, grain_length, grain_speed);
                 /* Two overlapping triangular grains keep the output continuous. */
             }
             ++grain_phase;
