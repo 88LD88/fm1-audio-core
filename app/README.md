@@ -1,36 +1,63 @@
 # AUDIO CORE
 
-AUDIO CORE is custom audio-processing firmware for the M-VAVE FM-1, built on
-fm1-base.
+AUDIO CORE is a performance-oriented USB multi-effects processor for the
+M-VAVE FM-1, built on the fm1-base platform.
 
-## First milestone: USB audio processor
+## Audio path
 
-The first app routes the computer's USB playback into the FM-1 audio render
-callback and sends the processed signal back to the computer as USB recording
-input. The initial DSP is a stereo one-pole low-pass filter.
+The FM-1 routes computer playback into the app's real-time render callback.
+The processed stereo signal is returned to the computer as USB recording
+input. Audio is 44.1 kHz stereo; the platform's samples are 24-bit.
 
-- **FX button:** toggle the filter.
-- **K1 encoder:** adjust cutoff from 100 Hz to 18 kHz in 250 Hz steps.
-- **MASTER:** output level.
-- **Audio rate:** 44.1 kHz, stereo, 24-bit platform samples.
+## Effects
 
-The input route is enabled with plat_usb_audio_route(1) at startup. The
-computer's signal is read only inside app_render() using plat_usb_audio_in().
+The current effect bank contains seven selectable algorithms:
+
+1. Low-pass filter
+2. High-pass filter
+3. Soft-clipping drive
+4. Tremolo
+5. Bitcrush with sample-rate reduction
+6. Compressor
+7. Stereo feedback delay (up to about 372 ms)
+
+The delay uses a fixed-size ring buffer in the FM-1 pool RAM. The firmware
+build checks the actual pool budget rather than assuming memory is available.
+
+## Hardware controls
+
+- **SEL:** select the next effect.
+- **FX:** effect bypass.
+- **K1:** parameter 1 (effect-dependent).
+- **K2:** parameter 2 (effect-dependent).
+- **K3:** wet/dry mix.
+- **SAVE:** store the current effect and parameter settings.
+- **MASTER:** final output level, applied by the platform after the app render.
 
 ## Build and test
 
 From the repository root:
 
+    python3 tools/build.py app
     python3 tools/build.py app --host
 
-The physical FM-1 build requires the JieLi toolchain and AC79 SDK as described
-in the root README.
+The device build requires the pinned JieLi toolchain and AC79 SDK. The
+GitHub Actions workflow builds both the device package and host simulator,
+then exercises bypass, filtering, drive, modulation, bitcrush, compression
+and delay with generated stereo audio.
 
-## Roadmap
+## Current scope and next work
 
-1. Verify transparent USB audio routing and the first filter in the host simulator.
-2. Add filter modes and resonance with measured CPU headroom.
-3. Add delay, distortion, modulation and dynamics.
-4. Add sample playback and granular processing.
-5. Explore wavetable, FM and sample resynthesis as separate, resource-budgeted
-   synthesis features or a dedicated firmware target.
+This is the AUDIO CORE FX target. The current firmware is an experimental
+development build, not yet validated on a physical FM-1.
+
+Next engineering work:
+- Add resonant/state-variable filter modes and parameter smoothing.
+- Improve the delay with tempo sync and a denser room/reverb algorithm.
+- Add chorus/flanger and more modulation choices.
+- Benchmark worst-case CPU time and test sustained USB streaming on hardware.
+- Build a separate AUDIO CORE Synth target for wavetable, FM, granular and
+  resynthesis experiments, sharing the DSP foundation where practical.
+
+Spectral resynthesis and larger granular engines are gated on real hardware
+benchmarks and the FM-1's memory budget.
