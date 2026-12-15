@@ -29,6 +29,12 @@ jobs:
       - name: Install pinned Python dependencies
         run: uv sync --frozen --group extras
 
+      - name: Install pinned FM-1 device toolchain
+        run: tools/setup_toolchain.sh --only jieli,ac79-sdk,node
+
+      - name: Build AUDIO CORE device firmware (development package)
+        run: .venv/bin/python tools/build.py app
+
       - name: Build AUDIO CORE host simulator
         run: .venv/bin/python tools/build.py app --host
 
