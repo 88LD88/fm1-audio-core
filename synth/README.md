@@ -17,10 +17,10 @@ A separate instrument target for the M-VAVE FM-1. It shares the fm1-base platfor
 
 - **SEL / PRESET:** next oscillator waveform.
 - **FX:** toggle FM.
-- **K1:** filter cutoff.
-- **K2:** FM modulation index.
-- **K3:** attack.
-- **K4:** release.
+- **HOME / ENV / LFO:** select the oscillator, envelope or modulation page.
+- **HOME page:** K1 cutoff, K2 resonance, K3 FM ratio, K4 FM index.
+- **ENV page:** K1 attack, K2 decay, K3 sustain, K4 release.
+- **LFO page:** K1 rate, K2 depth, K3 FM ratio, K4 FM index.
 - **OCT- / OCT+:** keyboard octave.
 - **SAVE:** save patch.
 - **MASTER:** output level.
