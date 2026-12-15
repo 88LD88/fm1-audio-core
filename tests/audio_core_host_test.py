@@ -125,7 +125,8 @@ def main():
 
 
     # Spectral freeze must capture a frame, shift/smear bins, and sustain the result.
-    spectral = launch(exe, out / "spectral", mid, mode_script(11, 11), "spectral.wav",\n                      "expect spectral_frozen 1\\nexpect spectral_peak >0\\n")
+    spectral = launch(exe, out / "spectral", mid, mode_script(11, 11), "spectral.wav",
+                      "expect spectral_frozen 1\nexpect spectral_peak >0\n")
     start = next(i for i, frame in enumerate(spectral) if frame != (0, 0))
     spectral_segment = spectral[start + 512:start + count]
     assert rms(spectral_segment) > 500, "spectral freeze output missing"
