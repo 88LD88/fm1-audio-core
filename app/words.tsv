@@ -1,10 +1,20 @@
 # SPDX-License-Identifier: MPL-2.0
-# AUDIO CORE screen-reader words.
+# AUDIO CORE screen-reader vocabulary.
 # url: https://charlesvestal.github.io/fm1-base/words/
 AUDIO CORE	Audio Core
-USB AUDIO PROCESSOR	USB audio processor
+USB MULTI-EFFECTS	USB multi effects
 LOW PASS	low pass filter
+HIGH PASS	high pass filter
+DRIVE	drive
+TREMOLO	tremolo
+BITCRUSH	bit crush
+COMPRESSOR	compressor
+DELAY	delay
+EFFECT ON	effect on
+BYPASS	bypass
+PARAMETER	parameter
 CUTOFF	cutoff frequency
-K1 CUTOFF	knob one, cutoff frequency
-FX BYPASS	filter bypass
-SAVE STORE	save settings
+MIX	wet dry mix
+PERCENT	percent
+SETTINGS SAVED	settings saved
+SAVE FAILED	save failed
