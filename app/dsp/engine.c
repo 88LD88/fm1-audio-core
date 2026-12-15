@@ -33,6 +33,7 @@ static uint32_t shatter_phase, shatter_start, shatter_length;
 static uint32_t shatter_rng;
 static uint32_t freeze_start, freeze_length, freeze_phase;
 static uint8_t freeze_captured;
+static uint32_t buffer_activity;
 static uint32_t micro_start, micro_phase, micro_length;
 static uint8_t micro_captured;
 static uint32_t pitch_phase;
@@ -206,6 +207,7 @@ void dsp_init(void)
     shatter_rng = 0x6D2B79F5u;
     freeze_start = freeze_length = freeze_phase = 0u;
     freeze_captured = 0u;
+    buffer_activity = 0u;
     micro_start = micro_phase = micro_length = 0u;
     micro_captured = 0u;
     pitch_phase = pitch_start_a = pitch_start_b = 0u;
@@ -288,6 +290,11 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     if (previous_mode != mode) {
         previous_mode = mode;
         mode_fade = 0.0f;
+        if (mode == DSP_FREEZE || mode == DSP_REVERSE || mode == DSP_MICROLOOP) {
+            freeze_captured = 0u;
+            micro_captured = 0u;
+            buffer_activity = 0u;
+        }
     }
     smooth_p1 += ((float)p->p1 - smooth_p1) * control_slew;
     smooth_p2 += ((float)p->p2 - smooth_p2) * control_slew;
@@ -331,6 +338,10 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         float dry_l = in ? (float)in[2u * i] : 0.0f;
         float dry_r = in ? (float)in[2u * i + 1u] : 0.0f;
         float wet_l = dry_l, wet_r = dry_r;
+        if ((mode == DSP_FREEZE || mode == DSP_REVERSE || mode == DSP_MICROLOOP) &&
+            (fm_fabsf(dry_l) > 128.0f || fm_fabsf(dry_r) > 128.0f) &&
+            buffer_activity < MANIP_FRAMES)
+            ++buffer_activity;
 
         if (mode != DSP_SPECTRAL) {
             spectral_frozen = 0u;
@@ -475,7 +486,8 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         case DSP_REVERSE: {
             uint32_t length = hold_length;
             if (length > MANIP_FRAMES - 128u) length = MANIP_FRAMES - 128u;
-            if (!freeze_captured && manip_filled >= length + 64u) {
+            if (!freeze_captured && manip_filled >= length + 64u &&
+                buffer_activity >= length + 64u) {
                 freeze_length = length;
                 freeze_start = (manip_write - 64u - length) & MANIP_MASK;
                 freeze_phase = 0u;
@@ -506,7 +518,8 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
         case DSP_MICROLOOP: {
             uint32_t length = micro_target;
             if (length > 512u) length = 512u;
-            if (!micro_captured && manip_filled >= length + 64u) {
+            if (!micro_captured && manip_filled >= length + 64u &&
+                buffer_activity >= length + 64u) {
                 micro_length = length;
                 micro_start = (manip_write - 64u - length) & MANIP_MASK;
                 micro_phase = 0u;
