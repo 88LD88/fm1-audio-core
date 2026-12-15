@@ -1,0 +1,16 @@
+# AUDIO CORE: first USB audio processor firmware for the M-VAVE FM-1.
+name = "AUDIO-CORE"
+id_prefix = "FM-1_30"
+usb_manufacturer = "AUDIO CORE"
+usb_product = "AUDIO CORE FM-1"
+o2 = []
+ble = false
+usb_audio_in = true
+usb_audio_out = true
+words = "words.tsv"
+licence = "MPL-2.0"
+author = "88LD88"
+description = "A stereo USB audio processor for the M-VAVE FM-1. Routes computer audio through a real-time low-pass filter with hardware control."
+tags = ["utility"]
+repo = "https://github.com/88LD88/fm1-audio-core"
+tagline = "Real-time audio processing for FM-1"
