@@ -210,6 +210,9 @@ void dsp_init(void)
     }
 }
 
+uint32_t dsp_spectral_frozen(void) { return (uint32_t)spectral_frozen; }
+int32_t dsp_spectral_peak(void) { return (int32_t)spectral_peak; }
+
 void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_params_t *p)
 {
     uint32_t i;
