@@ -55,7 +55,29 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 }
 
 void app_panic(void) { filter_l = filter_r = 0.0f; }
-void app_ui_init(void) { lcd_fill(0, 0, 240, 240, C_BLACK); plat_glow(1); }
+
+static void draw(void)
+{
+    char value[16];
+    uint32_t hz = (uint32_t)cutoff_hz;
+    int n = 0;
+    char rev[10];
+    do { rev[n++] = (char)('0' + hz % 10u); hz /= 10u; } while (hz && n < 9);
+    {
+        int j = 0;
+        while (n) value[j++] = rev[--n];
+        value[j] = 0;
+    }
+    cv_begin(240, 240, C_BLACK);
+    cv_text(12, 18, &FONT_B, "AUDIO CORE", C_WHITE);
+    cv_text(12, 58, &FONT_M, "USB AUDIO PROCESSOR", C_GRAY);
+    cv_text(12, 105, &FONT_B, "LOW PASS", filter_enabled ? C_HI : C_DIM);
+    cv_text(12, 145, &FONT_M, "CUTOFF Hz", C_GRAY);
+    cv_text(132, 145, &FONT_M, value, C_WHITE);
+    cv_text(12, 205, &FONT_XS, "FX: BYPASS   K1: CUTOFF", C_GRAY);
+    cv_blit(0, 0);
+}
+void app_ui_init(void) { lcd_fill(0, 0, 240, 240, C_BLACK); plat_glow(1); draw(); }
 
 static void input(void)
 {
@@ -73,7 +95,7 @@ static void input(void)
     last_buttons = buttons;
     plat_leds(filter_enabled ? (1u << B_FX) : 0u, 0);
 }
-void app_frame(void) { input(); }
+void app_frame(void) { input(); draw(); }
 void app_input_only(void) { input(); }
 void app_say(const char *a, const char *b) { (void)a; (void)b; }
 
