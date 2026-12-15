@@ -1,0 +1,47 @@
+name: AUDIO CORE Synth build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [audio-core-synth-dev]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audio-core-synth-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synth-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+
+      - name: Install pinned Python dependencies
+        run: uv sync --frozen --group extras
+
+      - name: Install pinned FM-1 device toolchain
+        run: tools/setup_toolchain.sh --only jieli,ac79-sdk,node
+
+      - name: Build AUDIO CORE Synth device firmware
+        run: .venv/bin/python tools/build.py synth
+
+      - name: Upload Synth development package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-core-synth-development-firmware
+          path: synth/build/*.fwsc
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build AUDIO CORE Synth host simulator
+        run: .venv/bin/python tools/build.py synth --host
