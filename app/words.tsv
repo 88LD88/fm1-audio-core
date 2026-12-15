@@ -23,3 +23,6 @@ RING MOD	ring modulation
 STUTTER	stutter repeat
 GRAIN	granular processing
 SPECTRAL	spectral freeze
+SHATTER	shatter slice scrambling
+CHAOS	chaos amount
+SLICE SIZE	slice size
