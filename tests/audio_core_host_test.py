@@ -94,7 +94,36 @@ def main():
     peak = max(max(abs(l), abs(r)) for l, r in delay[9500:11500])
     assert peak > 5000, ("delay echo missing", peak)
 
-    print("  ok AUDIO CORE modes: bypass, low-pass, high-pass, drive, tremolo, bitcrush, compressor, delay")
+
+    # Wavefold and ring modulation must substantially transform incoming material.
+    def mode_script(taps, mode):
+        return "".join("tap SEL\\nwait 20\\n" for _ in range(taps)) + f"expect mode {mode}"
+
+    wave = launch(exe, out / "wavefold", mid, mode_script(7, 7), "wavefold.wav")
+    start = next(i for i, frame in enumerate(wave) if frame != (0, 0))
+    wave_diff = rms([(wave[start + i][0] - mid[i][0], wave[start + i][1] - mid[i][1])
+                     for i in range(count)])
+    assert wave_diff > rms(mid) * 0.20, ("wavefold did not reshape audio", wave_diff)
+
+    ring = launch(exe, out / "ringmod", mid, mode_script(8, 8), "ringmod.wav")
+    start = next(i for i, frame in enumerate(ring) if frame != (0, 0))
+    ring_diff = rms([(ring[start + i][0] - mid[i][0], ring[start + i][1] - mid[i][1])
+                     for i in range(count)])
+    assert ring_diff > rms(mid) * 0.05, ("ring mod did not alter audio", ring_diff)
+
+    # Stutter must produce a held/repeating captured loop; granular must emit
+    # non-silent transformed material after its bounded capture history fills.
+    stutter = launch(exe, out / "stutter", mid, mode_script(9, 9), "stutter.wav")
+    start = next(i for i, frame in enumerate(stutter) if frame != (0, 0))
+    assert rms(stutter[start + 3500:start + count]) > 1000, "stutter output missing"
+
+    grain = launch(exe, out / "grain", mid, mode_script(10, 10), "grain.wav")
+    start = next(i for i, frame in enumerate(grain) if frame != (0, 0))
+    grain_diff = rms([(grain[start + i][0] - mid[i][0], grain[start + i][1] - mid[i][1])
+                      for i in range(count)])
+    assert grain_diff > rms(mid) * 0.10, ("granular mode did not transform audio", grain_diff)
+
+    print("  ok AUDIO CORE modes: bypass, low-pass, high-pass, drive, tremolo, bitcrush, compressor, delay, wavefold, ringmod, stutter, grain")
     print(f"     measured ratios: bypass {bypass_ratio:.3f}, LPF {lpf_ratio:.3f}, HPF {hpf_ratio:.3f}, "
           f"drive {drive_ratio:.3f}, tremolo {trem_ratio:.3f}, compressor {comp_ratio:.3f}; "
           f"bitcrush levels {unique_levels}, delay peak {peak}")
