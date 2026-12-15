@@ -156,8 +156,9 @@ void synth_process(int32_t *stereo, uint32_t frames, const synth_params_t *p, ui
     uint32_t n, i;
     float master = (float)master_q12 / 4096.0f;
     float cutoff = clampf(p->cutoff, 40.0f, 18000.0f);
-    float a = (2.0f * PI2 * cutoff / SR) / (1.0f + 2.0f * PI2 * cutoff / SR);
+    float f = 2.0f * fm_sinf(0.5f * PI2 * cutoff / SR);
     float resonance = clampf(p->resonance, 0.0f, 0.9f);
+    float damping = 2.0f * (1.0f - resonance * 0.92f);
     float lfo_inc = clampf(p->lfo_rate, 0.01f, 20.0f) / SR;
     for (i = 0; i < frames; ++i) {
         float mix = 0.0f;
@@ -192,10 +193,13 @@ void synth_process(int32_t *stereo, uint32_t frames, const synth_params_t *p, ui
             mix += sig * env * amp;
         }
         mix *= 0.12f * clampf(p->level, 0.0f, 1.0f);
-        filter_l += a * (mix - filter_l);
-        filter_r += a * (mix - filter_r);
-        /* Resonance is a restrained feedback accent; keep output bounded before 24-bit conversion. */
-        mix = filter_l + (filter_l - filter_r) * resonance * 0.15f;
+        /* Two-integrator state-variable low-pass: filter_l is low, filter_r is band. */
+        {
+            float high = mix - filter_l - damping * filter_r;
+            filter_r += f * high;
+            filter_l += f * filter_r;
+            mix = filter_l;
+        }
         mix *= master * MAX24;
         mix = clampf(mix, -MAX24, MAX24);
         stereo[2u * i] = (int32_t)mix;
