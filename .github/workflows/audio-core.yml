@@ -35,6 +35,14 @@ jobs:
       - name: Build AUDIO CORE device firmware (development package)
         run: .venv/bin/python tools/build.py app
 
+      - name: Upload development firmware package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-core-development-firmware
+          path: app/build/audio-core.fwsc
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build AUDIO CORE host simulator
         run: .venv/bin/python tools/build.py app --host
 
