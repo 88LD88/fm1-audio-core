@@ -11,6 +11,6 @@ words = "words.tsv"
 licence = "MPL-2.0"
 author = "88LD88"
 description = "A real-time stereo USB audio manipulation processor for Ableton Live: effects, wavefold, ring modulation, stutter and granular processing."
-tags = ["audio", "effects", "processor"]
+tags = ["experimental"]
 repo = "https://github.com/88LD88/fm1-audio-core"
 tagline = "Real-time audio processing for FM-1"
