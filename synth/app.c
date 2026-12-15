@@ -1,0 +1,215 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * AUDIO CORE Synth: eight-voice wavetable/FM instrument.
+ */
+#include "fastmath.h"
+#include "dsp/synth.h"
+
+#define SETTINGS_MAGIC 0x41435359u
+#define PI2 6.2831853071795864769f
+
+typedef struct {
+    uint32_t magic;
+    uint8_t wave, fm, attack, decay, sustain, release, cutoff, resonance;
+    uint8_t ratio, index, lfo_rate, lfo_depth;
+    uint8_t octave;
+} synth_settings_t;
+
+static synth_settings_t set;
+static uint8_t dirty;
+static uint32_t last_buttons;
+static volatile uint32_t midi_count;
+static volatile int32_t last_note = -1;
+static uint32_t key_mask;
+
+static const char *const waves[] = {"SINE", "TRIANGLE", "SAW", "PULSE"};
+static const char *const BTN_NAME[] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
+
+static void defaults(void)
+{
+    set.magic = SETTINGS_MAGIC;
+    set.wave = 0; set.fm = 0; set.attack = 4; set.decay = 24;
+    set.sustain = 78; set.release = 22; set.cutoff = 100;
+    set.resonance = 8; set.ratio = 25; set.index = 28;
+    set.lfo_rate = 18; set.lfo_depth = 0; set.octave = 0;
+}
+
+static void load_settings(void)
+{
+    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set ||
+        set.magic != SETTINGS_MAGIC || set.wave >= 4 || set.fm > 1 || set.octave > 4)
+        defaults();
+    dirty = 0;
+}
+
+static void params(synth_params_t *p)
+{
+    p->wave = set.wave;
+    p->fm_enabled = set.fm;
+    p->fm_algorithm = 0;
+    p->unison = 0;
+    p->level = 0.85f;
+    p->attack = 0.001f + (float)set.attack * 0.025f;
+    p->decay = 0.01f + (float)set.decay * 0.12f;
+    p->sustain = (float)set.sustain / 100.0f;
+    p->release = 0.01f + (float)set.release * 0.12f;
+    p->cutoff = 80.0f + (float)set.cutoff * 175.0f;
+    p->resonance = (float)set.resonance / 100.0f;
+    p->fm_ratio = 0.25f + (float)set.ratio * 0.1575f;
+    p->fm_index = (float)set.index * 0.12f;
+    p->lfo_rate = 0.1f + (float)set.lfo_rate * 0.15f;
+    p->lfo_depth = (float)set.lfo_depth / 100.0f;
+}
+
+void app_init(void)
+{
+    load_settings();
+    synth_init();
+}
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    synth_params_t p;
+    uint32_t pkt;
+    int port;
+    while (plat_midi_in(&pkt, &port)) {
+        uint32_t status = (pkt >> 8) & 0xFFu;
+        uint32_t note = (pkt >> 16) & 0x7Fu;
+        uint32_t velocity = pkt >> 24;
+        if ((status & 0xF0u) == 0x90u && velocity) {
+            synth_note_on((uint8_t)note, (uint8_t)velocity);
+            last_note = (int32_t)note;
+            ++midi_count;
+        } else if ((status & 0xF0u) == 0x80u || (status & 0xF0u) == 0x90u) {
+            synth_note_off((uint8_t)note);
+            ++midi_count;
+        } else if ((status & 0xF0u) == 0xB0u && (pkt >> 16 & 0x7Fu) == 123u) {
+            synth_all_notes_off();
+        }
+    }
+    params(&p);
+    synth_process(lr, n, &p, master_q12);
+}
+
+void app_panic(void) { synth_all_notes_off(); }
+
+void app_say(const char *a, const char *b)
+{
+    char msg[64];
+    uint32_t i = 0;
+    while (a && *a && i < 30u) msg[i++] = *a++;
+    if (b && *b && i < 62u) {
+        msg[i++] = ' ';
+        while (*b && i < 62u) msg[i++] = *b++;
+    }
+    msg[i] = 0;
+    if (ann_on()) ann_say(msg, 0, ANN_NOW);
+}
+
+static void add_value(uint8_t *v, int32_t d)
+{
+    int32_t x = (int32_t)*v + d * 2;
+    if (x < 0) x = 0;
+    if (x > 100) x = 100;
+    if (*v != (uint8_t)x) { *v = (uint8_t)x; dirty = 1; }
+}
+
+static void input(void)
+{
+    uint32_t buttons = plat_buttons(), keys, k;
+    int32_t d;
+    touch_poll();
+    keys = touch_keys();
+    for (k = 0; k < NKEYS; ++k) {
+        uint32_t bit = 1u << k;
+        uint8_t note = (uint8_t)(53 + k + (int32_t)set.octave * 12);
+        if ((keys & bit) && !(key_mask & bit)) {
+            uint32_t vel = touch_vel(k);
+            synth_note_on(note, (uint8_t)vel);
+            last_note = note;
+            plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | vel << 24, TO_USB);
+        } else if (!(keys & bit) && (key_mask & bit)) {
+            synth_note_off(note);
+            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)note << 16, TO_USB);
+        }
+    }
+    key_mask = keys;
+    if ((buttons & (1u << B_FX)) && !(last_buttons & (1u << B_FX))) {
+        set.fm ^= 1u; dirty = 1u;
+        app_say("FM", set.fm ? "ON" : "OFF");
+    }
+    if ((buttons & (1u << B_SEL)) && !(last_buttons & (1u << B_SEL))) {
+        set.wave = (uint8_t)((set.wave + 1u) % 4u); dirty = 1u;
+        app_say("WAVE", waves[set.wave]);
+    }
+    if ((buttons & (1u << B_OCTDN)) && !(last_buttons & (1u << B_OCTDN)) && set.octave)
+        --set.octave, dirty = 1u;
+    if ((buttons & (1u << B_OCTUP)) && !(last_buttons & (1u << B_OCTUP)) && set.octave < 4)
+        ++set.octave, dirty = 1u;
+
+    d = plat_enc(EN_K1); if (d) add_value(&set.cutoff, d);
+    d = plat_enc(EN_K2); if (d) add_value(&set.index, d);
+    d = plat_enc(EN_K3); if (d) add_value(&set.attack, d);
+    d = plat_enc(EN_K4); if (d) add_value(&set.release, d);
+    d = plat_enc(EN_PRESET);
+    if (d) {
+        set.wave = (uint8_t)((set.wave + d + 4u) % 4u);
+        dirty = 1u;
+        app_say("WAVE", waves[set.wave]);
+    }
+    if ((buttons & (1u << B_SAVE)) && !(last_buttons & (1u << B_SAVE))) {
+        if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+            dirty = 0; app_say("PATCH", "SAVED");
+        } else app_say("SAVE", "FAILED");
+    }
+    last_buttons = buttons;
+    plat_leds(buttons, keys);
+}
+
+void app_ui_init(void)
+{
+    touch_on(1);
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    plat_glow(1);
+}
+
+static void draw(void)
+{
+    char a[12], b[12], c[12], d[12];
+    int_text:
+    cv_begin(240, 240, C_BLACK);
+    cv_text(10, 14, &FONT_B, "AUDIO CORE", C_WHITE);
+    cv_text(10, 40, &FONT_XS, "POLY WAVETABLE / FM", C_GRAY);
+    cv_text(10, 76, &FONT_B, waves[set.wave], C_HI);
+    cv_text(150, 76, &FONT_B, set.fm ? "FM ON" : "FM OFF", C_WHITE);
+    cv_text(10, 112, &FONT_XS, "K1 CUTOFF  K2 FM INDEX", C_GRAY);
+    cv_text(10, 132, &FONT_XS, "K3 ATTACK   K4 RELEASE", C_GRAY);
+    cv_text(10, 172, &FONT_XS, "SEL WAVE  FX FM  SAVE PATCH", C_GRAY);
+    cv_text(10, 198, &FONT_XS, "MIDI IN: USB / TRS", C_GRAY);
+    if (dirty) cv_text(220, 14, &FONT_XS, "*", C_HI);
+    cv_blit(0, 0);
+}
+
+void app_frame(void)
+{
+    input();
+    if (ann_on() && ann_where()) {
+        char msg[80];
+        (void)msg;
+        ann_tick(plat_ms());
+    }
+    draw();
+}
+
+void app_input_only(void) { input(); }
+
+#ifdef PLAT_HOST
+int app_expect(const char *what, int *got)
+{
+    if (!strcmp(what, "voices")) *got = (int)synth_active_voices();
+    else if (!strcmp(what, "wave")) *got = set.wave;
+    else if (!strcmp(what, "fm")) *got = set.fm;
+    else if (!strcmp(what, "dirty")) *got = dirty;
+    else return 0;
+    return 1;
+}
+#endif
