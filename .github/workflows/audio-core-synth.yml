@@ -29,11 +29,11 @@ jobs:
       - name: Install pinned Python dependencies
         run: uv sync --frozen --group extras
 
-      - name: Install pinned FM-1 device toolchain
-        run: tools/setup_toolchain.sh --only jieli,ac79-sdk,node
-
       - name: Build AUDIO CORE Synth host simulator first
         run: .venv/bin/python tools/build.py synth --host
+
+      - name: Install pinned FM-1 device toolchain
+        run: tools/setup_toolchain.sh --only jieli,ac79-sdk,node
 
       - name: Build AUDIO CORE Synth device firmware
         run: .venv/bin/python tools/build.py synth
