@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
- * AUDIO CORE DSP engine: low/high-pass, drive, tremolo, bitcrush, compressor and stereo delay.
+ * AUDIO CORE DSP: stereo audio manipulation and effects.
+ * All modes process the incoming USB audio stream; no note or oscillator voices.
  */
 #include "plat.h"
 #include "fastmath.h"
@@ -10,12 +11,19 @@
 #define SAMPLE_RATE 44100.0f
 #define DELAY_FRAMES 16384u
 #define DELAY_MASK (DELAY_FRAMES - 1u)
+#define MANIP_FRAMES 4096u
+#define MANIP_MASK (MANIP_FRAMES - 1u)
 
-/* 372 ms maximum stereo delay at 44.1 kHz. The linker accounts for this in .pool. */
+/* 372 ms stereo delay and 93 ms stereo capture buffer, both in the pool. */
 static int32_t delay_buffer[DELAY_FRAMES * 2u] PLAT_POOL;
+static int32_t manip_buffer[MANIP_FRAMES * 2u] PLAT_POOL;
 static uint32_t delay_write;
+static uint32_t manip_write;
+static uint32_t manip_filled;
+static uint32_t stutter_phase;
 static float filter_l, filter_r;
 static float tremolo_phase;
+static float ring_phase;
 static float comp_env_l, comp_env_r;
 static uint32_t crush_count;
 static int32_t crush_l, crush_r;
@@ -31,11 +39,29 @@ static int32_t clamp_sample(float x)
     return (int32_t)x;
 }
 
+static uint32_t wrap_index(int32_t index)
+{
+    return (uint32_t)index & MANIP_MASK;
+}
+
+static float read_grain(uint32_t channel, float phase, uint32_t length, float speed)
+{
+    float offset = phase * (float)length * speed;
+    int32_t index = (int32_t)manip_write - 64 - (int32_t)offset;
+    float window = 1.0f - (phase < 0.5f ? (1.0f - 2.0f * phase) : (2.0f * phase - 1.0f));
+    float sample = (float)manip_buffer[2u * wrap_index(index) + channel];
+    return sample * window;
+}
+
 void dsp_init(void)
 {
     delay_write = 0;
+    manip_write = 0;
+    manip_filled = 0;
+    stutter_phase = 0;
     filter_l = filter_r = 0.0f;
     tremolo_phase = 0.0f;
+    ring_phase = 0.0f;
     comp_env_l = comp_env_r = 0.0f;
     crush_count = 0;
     crush_l = crush_r = 0;
@@ -59,11 +85,24 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
     float ratio = 1.0f + (float)p->p2 * 0.09f;
     float delay_feedback = (float)p->p2 * 0.0085f;
     uint32_t delay_samples = 441u + (uint32_t)p->p1 * (15435u - 441u) / 100u;
+    float ring_rate = 20.0f + (float)p->p1 * 9.8f;
+    float ring_depth = (float)p->p2 * 0.01f;
+    float fold_gain = 1.0f + (float)p->p1 * 0.12f;
+    uint32_t loop_length = 128u + (uint32_t)p->p1 * 3968u / 100u;
+    float stutter_rate = 0.5f + (float)p->p2 * 0.015f;
+    uint32_t grain_length = 256u + (uint32_t)p->p1 * 1792u / 100u;
+    float grain_speed = ((float)p->p2 - 50.0f) * 0.04f;
 
     for (i = 0; i < frames; ++i) {
         float dry_l = in ? (float)in[2u * i] : 0.0f;
         float dry_r = in ? (float)in[2u * i + 1u] : 0.0f;
         float wet_l = dry_l, wet_r = dry_r;
+
+        /* Maintain a rolling stereo history for stutter and granular modes. */
+        manip_buffer[2u * manip_write] = clamp_sample(dry_l);
+        manip_buffer[2u * manip_write + 1u] = clamp_sample(dry_r);
+        manip_write = (manip_write + 1u) & MANIP_MASK;
+        if (manip_filled < MANIP_FRAMES) ++manip_filled;
 
         switch (mode) {
         case DSP_LOWPASS:
@@ -138,9 +177,59 @@ void dsp_process(int32_t *out, const int32_t *in, uint32_t frames, const dsp_par
             delay_buffer[2u * delay_write + 1u] = clamp_sample(dry_r + dr * delay_feedback);
             break;
         }
+
+        case DSP_WAVEFOLD: {
+            float l = dry_l / AUDIO_MAX * fold_gain + 16.0f;
+            float r = dry_r / AUDIO_MAX * fold_gain + 16.0f;
+            l -= (float)(int32_t)(l * 0.25f) * 4.0f;
+            r -= (float)(int32_t)(r * 0.25f) * 4.0f;
+            if (l > 2.0f) l = 4.0f - l;
+            if (r > 2.0f) r = 4.0f - r;
+            wet_l = (l - 1.0f) * AUDIO_MAX;
+            wet_r = (r - 1.0f) * AUDIO_MAX;
+            break;
         }
 
-        /* Keep the delay history warm when another effect is selected. */
+        case DSP_RINGMOD: {
+            float carrier, gain;
+            ring_phase += ring_rate / SAMPLE_RATE;
+            if (ring_phase >= 1.0f) ring_phase -= 1.0f;
+            carrier = fm_sinf(ring_phase * TWO_PI);
+            gain = (1.0f - ring_depth) + ring_depth * carrier;
+            wet_l = dry_l * gain;
+            wet_r = dry_r * gain;
+            break;
+        }
+
+        case DSP_STUTTER: {
+            uint32_t read;
+            if (manip_filled >= loop_length) {
+                read = (manip_write - loop_length + stutter_phase) & MANIP_MASK;
+                wet_l = (float)manip_buffer[2u * read];
+                wet_r = (float)manip_buffer[2u * read + 1u];
+                stutter_phase += (uint32_t)(stutter_rate * 16.0f);
+                if (stutter_phase >= loop_length) stutter_phase %= loop_length;
+            }
+            break;
+        }
+
+        case DSP_GRAIN: {
+            float phase = (float)(stutter_phase % grain_length) / (float)grain_length;
+            float phase_b = phase < 0.5f ? phase + 0.5f : phase - 0.5f;
+            if (manip_filled >= grain_length + 64u) {
+                wet_l = 0.5f * (read_grain(0u, phase, grain_length, grain_speed) +
+                                read_grain(0u, phase_b, grain_length, grain_speed));
+                wet_r = 0.5f * (read_grain(1u, phase, grain_length, grain_speed) +
+                                read_grain(1u, phase_b, grain_length, grain_speed));
+                /* Two overlapping triangular grains keep the output continuous. */
+            }
+            ++stutter_phase;
+            if (stutter_phase >= grain_length) stutter_phase = 0u;
+            break;
+        }
+        }
+
+        /* Keep delay history warm while another effect is selected. */
         if (mode != DSP_DELAY) {
             delay_buffer[2u * delay_write] = clamp_sample(dry_l);
             delay_buffer[2u * delay_write + 1u] = clamp_sample(dry_r);
